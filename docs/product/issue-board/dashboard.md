@@ -23,14 +23,13 @@ A web page that works well on a phone, since most of the team will use it there.
 |---|---|
 | **Team member** | See and change issues, and pick unassigned ones |
 | **Team lead** | Also assign and move anyone's issues |
-| **Admin** | Also manage people, interfaces, rules and lessons |
+| **Admin** | Also manage people, interfaces, instructions and what the bot has learned |
 
 - Submitters have no access.
-- People sign in using their registered chat: the bot sends a one-time link there. This avoids passwords and works with any chat app.
+- People sign in with an email and password. See [setting up](../setting-up.md).
 - An approval is given in the chat, or on the board by the approver signed in as themselves. Nobody can approve for someone else.
 
 ## Later
 
-- Screens for lessons, rules, interfaces and people. Until then, these are managed in chat and by whoever runs the bot.
 - A [form or uploader](../later.md) for confidential details.
 - Counts and trends, such as the most common issues.

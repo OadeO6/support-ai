@@ -20,6 +20,7 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 | 5 | WhatsApp connection | Mostly done | Not started |
 | 6 | Running it for real | To decide | Not started |
 | 7 | Going live with the camp | Draft instructions exist | Needs the team's input |
+| 8 | Skills, tools and connections | Shape agreed. Details to discuss | The bot's own tools and playbooks work. No outside connections, and no skills shared between projects |
 
 ## 1. Bot engine: what is left
 
@@ -48,7 +49,7 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 
 **Screens for everyone on the team:** sign up and sign in, project list, board, waiting on, issue page.
 
-**Screens for the admin:** new project, people, interfaces, instruction editor, lessons, wake-ups, AI accounts, project settings.
+**Screens for the admin:** new project, people, interfaces, instruction editor, what the bot has learned, wake-ups, AI accounts, project settings.
 
 - [ ] Design in Figma, phone first, then approval
 - [ ] Board and issue pages
@@ -84,6 +85,17 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 - [ ] The real project created from the test one
 - [ ] Watch closely for the first days
 
+## 8. Skills, tools and connections
+
+See [tools and connections](../architecture/connections.md) and [extending](../architecture/extending.md).
+
+- [x] The bot's own tools: board, messages, reactions, search, memory, learning, wake-ups
+- [x] Playbooks for each kind of issue, in each project
+- [ ] General skills that every project can use
+- [ ] Connections to outside systems, each with its own login, per project
+- [ ] Choosing which tools may be used in which chat
+- [ ] The first connection: looking things up on our ticket platform, through its API
+
 ## Build order
 
 1. Finish testing the engine
@@ -96,4 +108,4 @@ Simulator and dashboard don't depend on each other, so they can be built in two 
 
 ## Later
 
-Daily summary, asking leaders for approval directly, a private form for confidential details, voice notes, reading member lists, linking to our ticket platform, shared-cause issues, and counts and trends. See [later](../product/later.md).
+Daily summary, asking leaders for approval directly, a private form for confidential details, voice notes, reading member lists, carrying out fixes, shared-cause issues, and counts and trends. See [later](../product/later.md).
