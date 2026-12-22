@@ -13,7 +13,7 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 
 | # | Part | Design | Build |
 |---|---|---|---|
-| 1 | Bot engine | Memory and learning to be approved | Works, and 15 examples pass with a real AI. Most of memory and learning is missing |
+| 1 | Bot engine | Done | Built, with memory and learning. Tested with a real AI |
 | 2 | Simulator | Agreed in words. Screens needed | Not started. A terminal chat exists |
 | 3 | Dashboard | Agreed in words. Screens needed | The board, accounts, projects and people work underneath. No pages |
 | 4 | Inspector | Agreed in words. Screen needed | What the bot did is recorded. No chat yet |
@@ -23,13 +23,14 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 
 ## 1. Bot engine: what is left
 
-- [ ] Harder test conversations: messy messages, several people at once, long days, receipts and PDFs
+- [x] Several people at once, Pidgin, stories over several days
+- [ ] Receipts and PDFs with a real AI, and real messages from the group
 - [ ] A second AI account, so one limit doesn't stop the bot
 - [ ] Warn the team before the allowance runs out, not only after
-- [ ] [Memory](../architecture/memory.md) for the project, interfaces and people. Only issue memory exists today
-- [ ] [Playbooks](../product/playbooks.md) the bot writes and improves
-- [ ] [Learning](../product/learning.md) after an issue is resolved, and nightly
-- [ ] Asking in order to learn, telling the team, and the admin's yes for risky things
+- [x] [Memory](../architecture/memory.md) for the project, interfaces, people and issues
+- [x] [Playbooks](../product/playbooks.md) the bot writes and improves
+- [x] [Learning](../product/learning.md) while working, after an issue is resolved, and nightly
+- [x] Asking for clarification, telling the team, and a yes for risky things
 - [ ] Learning from an exported chat or a document
 
 ## 2. Simulator

@@ -6,8 +6,9 @@ Updated 2026-12-22. Read this first if you are picking the project up in a new s
 
 - **Design:** agreed in conversation with the project owner. What is settled is marked **Agreed** in the docs, and the rest **Proposed**.
 - **Built and tested with a pretend AI:** issue board, accounts and projects, people, interfaces, knowledge and issue memory, wake-ups, PDFs and images, and the [engine](architecture/engine.md). Run `npm test`.
-- **Tried with a real AI:** all 40 checks in the 15 camp examples passed on `openai-codex/gpt-6.2-sol`, in one run on 2026-12-22. `gpt-6-luna` took about 30 seconds for each run, too slow to finish. `./support try` repeats this, and `./support chat` lets you talk to the bot yourself. AI accounts are connected with [`./support login`](providers/connecting.md).
-- **Not built:** simulator, dashboard, inspector, WhatsApp connection, background learning from history.
+- **Tried with a real AI**, `openai-codex/gpt-6.2-sol`, on 2026-12-22. The 15 camp examples passed 40 of 40 checks in three rounds. The learning stories passed 64 of 64, 63 of 64 and then 74 of 74, after the one failure was fixed and stories were added. `./support try` and `./support try learn` repeat this, and `./support chat` lets you talk to the bot. AI accounts are connected with [`./support login`](providers/connecting.md).
+- **Memory and learning** are built as designed. See [engine](architecture/engine.md#learning-as-built).
+- **Not built:** simulator, dashboard, inspector, WhatsApp connection, learning from an exported chat or document, general skills shared between projects.
 - **Set up:** Node 24 in `.tools/node`, for this project only (put it first in `PATH`). Git is local to this server, with no remote.
 
 ## Important to know

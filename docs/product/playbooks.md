@@ -4,7 +4,7 @@ A playbook is a skill for handling one kind of issue. It is the main thing the b
 
 **Agreed:** the bot writes and improves its own playbooks by watching the team, asking when unsure, and seeing what worked. The admin's own instructions always come first, and the bot never edits them.
 
-The rest is **proposed**.
+**Built and tested** on 2026-12-22. Reading, correcting and locking them from the dashboard comes with the dashboard.
 
 ## How one grows
 
@@ -34,7 +34,7 @@ The rest is **proposed**.
 - The bot must open the playbook for a kind of issue before handling one.
 - If a step turns out wrong or missing, it corrects that step, straight away if it can.
 - It fixes the playbook it used before starting a new one. One playbook covers a kind of issue, not one case.
-- Each step remembers where it came from and whether it worked. New steps are used at once but marked as new until they have worked a few times.
+- Each step remembers where it came from, and how many issues it was used on that ended well. New steps are used at once but marked as new until they have worked a few times.
 - Names of submitters and details of their cases stay out. Only issue numbers are kept.
 - The admin can read any playbook, correct it, or lock it.
 

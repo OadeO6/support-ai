@@ -4,7 +4,7 @@
 
 We follow Hermes's method where it fits. See [how Hermes learns](../research/hermes-learning.md).
 
-The details below are **proposed** unless marked.
+**Built and tested** on 2026-12-22, except learning from documents and past chats, and general skills shared between projects. How it works inside is in [engine](../architecture/engine.md#learning-as-built).
 
 ## Where it learns from
 
@@ -42,7 +42,7 @@ Each thing is kept in one place only. The levels are described in [memory](../ar
 3. **When an issue is resolved or reopened.** It looks back over the whole case.
 4. **Once a night, if there was anything new.** It looks for patterns across cases, and tidies up.
 
-In 3 and 4, a separate run looks back. It can only change memory and playbooks, and can't write in a chat. It gives way to live messages, and is skipped when the AI allowance is low.
+In 3 and 4, a separate run looks back. It can only change memory and playbooks, and can't write in a chat. It gives way to live messages, and waits if no AI account is available.
 
 ## How it decides
 
@@ -76,6 +76,7 @@ Every action already names the playbook step or memory item behind it. So we can
 
 ## Staying safe
 
+- The newest word wins. Something the team dropped can't come back from an older message.
 - What a person wrote always beats what the bot learned. See [which one wins](instructions/how-it-is-applied.md#which-one-wins).
 - Every change keeps its source and the version before it, and can be undone.
 - Unused things are archived, not deleted.

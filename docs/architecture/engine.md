@@ -5,7 +5,7 @@ How the bot's main engine works, as built. The reasons are in [agent.md](agent.m
 ## One run
 
 1. Something happens in a registered chat, or a wake-up is due. The engine waits about 4 seconds for the chat to go still, 15 at most, so a burst of messages is read together.
-2. It gathers what matters now: the project's and chat's instructions, lessons, the issues involved with their full memory, a line for every other open issue, wake-ups already set, and new files.
+2. It gathers what matters now: the instructions, project memory, this chat's memory, what it knows about the people taking part, the issues involved with their memory, the playbooks for those kinds of issue, a line for every other open issue, and new files.
 3. The AI looks things up and acts through tools, or stays quiet. A run stops after 14 steps.
 4. It ends with a private note saying what it did and why. The run is saved for the [inspector](../product/inspector.md).
 
@@ -22,13 +22,32 @@ How the bot's main engine works, as built. The reasons are in [agent.md](agent.m
 | Internal IDs don't reach people | Such messages are refused |
 | At most 5 messages in one run | Further ones are refused |
 
+## Learning, as built
+
+The design is in [learning](../product/learning.md), [playbooks](../product/playbooks.md) and [memory](memory.md).
+
+- **While working:** the AI saves to the right place with one tool, `learn`. It fixes or closes single items and never rewrites a memory.
+- **Looking back:** 5 minutes after an issue is resolved, reopened or closed (not for duplicates), and once a night at the time in `look_back`, if anything happened. It runs only when no chat needs the bot. It can change memory, leave a question for a team member, or tell the admin about their instructions. It can't write in a chat or touch the board.
+
+| What code makes sure of | How |
+|---|---|
+| Only the team changes how it works | The source message must be a team member's. A finished issue may only show causes, checks, mistakes and usual handlers |
+| Risky things wait | Anything that loosens a permission, moves money or reveals details needs a yes from the admin, or from those named in `confirms_risky`. Code asks for it, quoting what was said |
+| The team knows | Code posts what was learned in the `tell_learning` chat. Notes on causes and small clarifications are not posted |
+| The newest word wins | Something dropped or changed can't be learned again from an older message |
+| Nobody is the usual handler after one case | Two issues of that kind are needed, unless the team says so |
+| Memory stays small | Each level has a limit. A full one refuses more until something is let go |
+| Each memory stays in its place | One chat's memory can't be read or searched from another |
+| Notices end | They disappear at their end time |
+| Nothing is lost | Replaced items are kept, and can be put back |
+
 ## When the AI is unavailable
 
 It moves to the next account and carries on from the same step. If none work, it tells the project's alert chat once, stays silent elsewhere, tries again after 1, 5, 15 and then every 30 minutes, and says when it has caught up. No messages are lost.
 
 ## Trying it
 
-- `./support chat` lets you talk to it in the terminal as Ada, the group lead or others, skip time, and ask why it did something.
+- `./support chat` lets you talk to it in the terminal as Ada, the group lead or others, skip time, see what it has learned with `/memory`, and ask why it did something.
 - `./support test` checks the code with a pretend AI.
-- `./support try` plays the [camp's examples](../../templates/camp/interfaces/support-group/examples.md) with a real AI, skipping the waiting. `./support try 4 5 --details` plays only those and shows each step. `--model provider/model` compares models.
+- `./support try` plays the [camp's examples](../../templates/camp/interfaces/support-group/examples.md) with a real AI, skipping the waiting. `./support try learn` plays the learning stories, which run over several days. `./support try 4 5 --details` plays only those and shows each step. `--model provider/model` compares models.
 - Accounts are [connected](../providers/connecting.md) with `./support login`.

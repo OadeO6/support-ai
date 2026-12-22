@@ -6,7 +6,7 @@
 - The AI writes and looks after these itself. They are made for the AI, not for people to read, so they are kept compact and hold only what matters.
 - Memory belongs to a project and is not shared between projects.
 
-The details below are **proposed**.
+**Built and tested** on 2026-12-22.
 
 ## The levels
 
