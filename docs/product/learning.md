@@ -67,7 +67,7 @@ In 3 and 4, a separate run looks back. It can only change memory and playbooks, 
 ## Telling the team, and confirming
 
 - It says in the team group what it learned, in one line, so anyone can say no.
-- **Needs the admin's yes first:** anything about permissions, money, privacy or who decides.
+- **Needs the admin's yes first:** anything about permissions, money, privacy or who decides. The project's instructions can let others decide too, such as the group lead.
 - Anyone on the team can ask "what do you know about camp IDs?" or say "forget that".
 
 ## Knowing whether it worked
