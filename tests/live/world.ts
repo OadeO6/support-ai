@@ -10,6 +10,9 @@ export const cast = {
   ada: { address: '2348010000017', name: 'Ada' },
   bola: { address: '2348010000018', name: 'Bola' },
   chief: { address: '2348010000019', name: 'Mr Balogun' },
+  grace: { address: '2348010000020', name: 'Grace' },
+  /** The project's admin. */
+  sam: { address: '2348010000003', name: 'Sam' },
 };
 export type Actor = keyof typeof cast;
 
@@ -33,19 +36,23 @@ export async function openWorld(models: Models, modelOrder: string[], aiTurn?: (
     lead: people.add({ name: cast.lead.name, team: true, about: 'Group lead of the support group. Decides who works on each issue.', accounts: link('lead') }).id,
     tunde: people.add({ name: 'Tunde', team: true, about: 'Engineer. Handles tickets and camp IDs.', accounts: link('tunde') }).id,
   };
+  const admin = people.list()[0]!;
+  people.link(admin.id, link('sam')[0]!);
   app.interfaces.register({ project, adapter: 'fake', kind: 'group', chat: 'support', name: 'Support group' });
+  app.interfaces.register({ project, adapter: 'fake', kind: 'direct', chat: cast.lead.address, name: 'Lead chat' });
   const team = app.interfaces.register({ project, adapter: 'fake', kind: 'group', chat: 'team', name: 'Team group' });
   app.projects.update(project, { alertsTo: team.id });
   app.projects.setState(project, 'published');
-  const admin: Change = { actor: { kind: 'person', personId: people.list()[0]!.id }, source: 'dashboard' };
-  app.knowledge(project).load(instructions(), admin);
+  const byAdmin: Change = { actor: { kind: 'person', personId: admin.id }, source: 'dashboard' };
+  app.knowledge(project).load(instructions(), byAdmin);
   app.engine.start();
 
   const story: string[] = [];
   let shownSent = 0; let shownReactions = 0;
   const names = (text: string) => Object.values(cast).reduce((t, c) => t.replaceAll(`@${c.address}`, `@${c.name}`), text);
+  const place = (id: string) => (id === cast.lead.address ? 'lead-dm' : id);
   const showBot = () => {
-    for (const s of chat.sent.slice(shownSent)) story.push(`  ${s.chat.padEnd(7)} BOT: ${names(s.message.text)}`);
+    for (const s of chat.sent.slice(shownSent)) story.push(`  ${place(s.chat).padEnd(7)} BOT: ${names(s.message.text)}`);
     for (const r of chat.reactions.slice(shownReactions)) story.push(`  ${r.chat.padEnd(7)} BOT reacted ${r.emoji}`);
     shownSent = chat.sent.length; shownReactions = chat.reactions.length;
   };
@@ -64,11 +71,11 @@ export async function openWorld(models: Models, modelOrder: string[], aiTurn?: (
   return {
     app, project, ids, story, chat, board: app.board(project), knowledge: app.knowledge(project),
     /** Says something and waits for the bot to finish. Returns the message ID, to reply or react to. */
-    async say(who: Actor, text: string, options: { chat?: 'support' | 'team'; replyTo?: string; tag?: Actor[] } = {}) {
+    async say(who: Actor, text: string, options: { chat?: 'support' | 'team' | 'lead-dm'; replyTo?: string; tag?: Actor[] } = {}) {
       const where = options.chat ?? 'support';
       const typed = (options.tag ?? []).reduce((t, a) => t.replaceAll(`@${cast[a].name}`, `@${cast[a].address}`), text);
       story.push(`  ${where.padEnd(7)} ${cast[who].name}: ${text}`);
-      const id = await chat.say(where, cast[who], typed, { at: new Date(time).toISOString(), ...(options.replyTo && { replyTo: options.replyTo }), ...(options.tag && { tags: options.tag.map((a) => cast[a].address) }) });
+      const id = await chat.say(where === 'lead-dm' ? cast.lead.address : where, cast[who], typed, { at: new Date(time).toISOString(), ...(options.replyTo && { replyTo: options.replyTo }), ...(options.tag && { tags: options.tag.map((a) => cast[a].address) }) });
       messages.push(id);
       await settle();
       return id;
@@ -81,10 +88,23 @@ export async function openWorld(models: Models, modelOrder: string[], aiTurn?: (
     async wait(minutes: number) {
       story.push(`  … ${minutes >= 60 ? `${minutes / 60} hours` : `${minutes} min`} pass …`);
       time += minutes * 60_000 + 1_000;
-      app.engine.tick();
-      await settle();
+      // The second and third look give a look-back its turn, once the chats are quiet.
+      for (let i = 0; i < 3; i++) { app.engine.tick(); await settle(); }
     },
-    said: (where: 'support' | 'team' = 'support') => chat.sent.filter((s) => s.chat === where).map((s) => names(s.message.text)),
+    byAdmin,
+    /** All its memory, for reading after a story. */
+    memory: () => {
+      const k = app.knowledge(project);
+      const show = (title: string, items: ReturnType<typeof k.items>) => (items.length ? [`  ~ ${title}`, ...items.map((i) => `      ${i.kind}${i.key ? ` ${i.key}` : ''}: ${i.text}${i.until ? ` (until ${i.until})` : ''}`)] : []);
+      return [
+        ...show('project', k.items('project')), ...k.playbooks().flatMap((b) => show(`playbook ${b.name}`, k.items(`playbook:${b.name}`))),
+        ...app.interfaces.list(project).flatMap((c) => show(c.name, k.items(`chat:${c.id}`))), ...people.list().flatMap((p) => show(p.name, k.items(`person:${p.id}`))),
+        ...show('waiting for a yes', k.waiting()),
+      ];
+    },
+    /** Everything it has learned outside single issues. */
+    learned: () => [...app.knowledge(project).items('project'), ...app.knowledge(project).playbooks().flatMap((b) => app.knowledge(project).items(`playbook:${b.name}`))],
+    said: (where: 'support' | 'team' | 'lead-dm' = 'support') => chat.sent.filter((s) => place(s.chat) === where).map((s) => names(s.message.text)),
     timesTagged: (who: Actor) => chat.sent.filter((s) => s.chat === 'support' && s.message.tags.some((t) => t.address === cast[who].address)).length,
     issues: () => app.board(project).list().reverse(),
     runs: () => app.engine.runs(project).reverse(),

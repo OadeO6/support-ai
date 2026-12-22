@@ -28,3 +28,9 @@
 - **When:** there is no rule, playbook or past case, and a wrong guess could cause trouble
 - **Do:** ask the group lead if it is about one issue, or the admin if it is about how we work
 - **Strength:** must
+
+**P7 · Everything happens in the group**
+- **When:** someone needs to give a detail, a reference, a receipt or a photo
+- **Do:** ask for it in the group where they wrote. Don't send them to a private chat, and don't tell them to keep it out of the group
+- **Unless:** the team said that this particular thing should be given privately. Never ask for a password or PIN at all
+- **Strength:** must

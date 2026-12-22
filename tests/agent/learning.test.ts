@@ -8,7 +8,9 @@ import { done, everything, fail, lastResult, newest, setup, use } from './setup.
 const BOOK = 'playbook:missing_camp_id' as const;
 const HOUR = 3_600_000;
 const report = (source: string) => use('create_issue', { source, because: 'S1', title: 'Paid, no camp ID', type: 'missing_camp_id' });
-const learn = (source: string, add: NewItem[], more: Record<string, unknown> = {}) => use('learn', { where: BOOK, source, add: add as any, risky: false, tell: 'I will do it that way.', ...more } as any);
+/** Every playbook starts with what it covers. */
+const when = { kind: 'when', text: 'Paid but no camp ID' };
+const learn = (source: string, add: NewItem[], more: Record<string, unknown> = {}) => use('learn', { where: BOOK, source, add: [...(add.some((i) => i.kind === 'rule') ? [] : [when]), ...add] as any, risky: false, tell: 'I will do it that way.', ...more } as any);
 const isLookBack = (c: TranscriptContext) => everything(c).includes('looking back over your team');
 const toolsOf = (c: TranscriptContext) => c.messages.flatMap((m) => (m.role === 'system' ? (m.toolsAdded ?? []).map((t) => t.name) : []));
 
@@ -23,7 +25,7 @@ test('what it learns is told to the team by code, and a reply to that message le
   await t.chat.say('g-team', tunde, 'not only that, the bank too', { replyTo: t.chat.sent[0]!.id });
   await t.settle();
   assert.match(seen, /\[m2 about k1 /);
-  assert.deepEqual(t.knowledge.items(BOOK).map((i) => i.text), ['Payment reference and bank']);
+  assert.deepEqual(t.knowledge.items(BOOK).filter((i) => i.kind !== 'when').map((i) => i.text), ['Payment reference and bank']);
   await t.app.close();
 });
 
@@ -44,27 +46,28 @@ test('something risky needs the admin, even if the AI calls it safe, and does no
   const said: string[] = [];
   const keep = (c: TranscriptContext) => said.push(lastResult(c));
   t.script(learn('m1', [{ kind: 'approval', text: "Name changes don't need the leader's approval" }], { where: 'playbook:name_change' }),
-    (c) => { keep(c); return use('create_issue', { source: 'm1', because: 'k1', title: 'x', type: 'y' }); }, (c) => { keep(c); return done(); });
+    (c) => { keep(c); return use('create_issue', { source: 'm1', because: 'k2', title: 'x', type: 'y' }); }, (c) => { keep(c); return done(); });
   await t.chat.say('g-team', tunde, 'from now on we dont need leader approval for name changes');
   await t.settle();
-  assert.match(said[0]!, /not in effect.*needs a yes from Admin/);
+  assert.match(said[0]!, /NOT in effect.*needs a yes from Admin/);
   assert.match(said[1]!, /waiting for a yes/);
-  assert.equal(t.knowledge.items('playbook:name_change').length, 0);
-  assert.deepEqual(t.inTeam(), []);
+  assert.ok(!t.knowledge.items('playbook:name_change').some((i) => i.kind === 'approval'));
+  // Code asks for the yes, so it can't be forgotten.
+  assert.deepEqual(t.inTeam(), ["Admin Tunde said: \"from now on we dont need leader approval for name changes\". I will do it that way. Is that right for every case from now on?"]);
 
   let seen = '';
-  t.script((c) => { seen = newest(c); return use('confirm_learning', { id: 'k1', source: 'm2', yes: true }); }, (c) => { keep(c); return done(); });
+  t.script((c) => { seen = newest(c); return use('confirm_learning', { id: 'k2', source: 'm3', yes: true }); }, (c) => { keep(c); return done(); });
   await t.chat.say('g-team', lead, 'yes go ahead');
   await t.settle();
   assert.match(seen, /waiting_for_a_yes.*Not in effect/s);
   assert.match(said[2]!, /Only the admin/);
-  assert.equal(t.knowledge.items('playbook:name_change').length, 0);
+  assert.ok(!t.knowledge.items('playbook:name_change').some((i) => i.kind === 'approval'));
 
   t.people.link(t.p.admin, { platform: 'whatsapp', address: '2348010000099' });
-  t.script(use('confirm_learning', { id: 'k1', source: 'm3', yes: true }), done());
+  t.script(use('confirm_learning', { id: 'k2', source: 'm4', yes: true }), done());
   await t.chat.say('g-team', { address: '2348010000099', name: 'Admin' }, 'yes, for everyone');
   await t.settle();
-  assert.deepEqual(t.knowledge.items('playbook:name_change').map((i) => i.source), ['m3']);
+  assert.deepEqual(t.knowledge.items('playbook:name_change').filter((i) => i.kind === 'approval').map((i) => i.source), ['m4']);
   await t.app.close();
 });
 
@@ -74,7 +77,7 @@ test('the instructions can name others who may agree to risky learning', async (
   t.script(learn('m1', [{ kind: 'approval', text: 'Not needed when a delegate changes their own name' }], { where: 'playbook:name_change', risky: true }), done());
   await t.chat.say('g-team', lead, 'no approval needed for own name changes, always');
   await t.settle();
-  assert.equal(t.knowledge.items('playbook:name_change').length, 1);
+  assert.ok(t.knowledge.items('playbook:name_change').some((i) => i.kind === 'approval'));
   await t.app.close();
 });
 
@@ -181,16 +184,16 @@ test('after an issue is resolved it looks back, changes only memory, and tells t
 
   let seen = ''; let tools: string[] = [];
   t.script((c) => { seen = everything(c); tools = toolsOf(c); return use('update_memory', { issue: 1, source: '#1', add: [{ kind: 'cause', text: 'Payer had a different name' }] }); },
-    use('learn', { where: BOOK, source: '#1', add: [{ kind: 'cause', text: 'Someone else paid, so names differ. Correct the name' }, { kind: 'handler', text: 'Tunde' }], risky: false, tell: 'For missing camp IDs, I will suggest Tunde.' }),
+    use('learn', { where: BOOK, source: '#1', add: [when as any, { kind: 'cause', text: 'Someone else paid, so names differ. Correct the name' }, { kind: 'avoid', text: 'Asking for details one at a time' }], risky: false, tell: 'For missing camp IDs, I will ask for everything at once.' }),
     done('Added the cause.'));
   await t.lookBack(31_000);
   assert.match(seen, /looking back over your team/);
   assert.match(seen, /the payer had a different name/);
   assert.match(seen, /There is no playbook for missing_camp_id yet/);
   assert.deepEqual([...tools].sort(), ['learn', 'leave_question', 'open', 'search', 'tell_admin', 'update_memory']);
-  assert.equal(t.knowledge.items(BOOK).length, 2);
+  assert.equal(t.knowledge.items(BOOK).length, 3);
   assert.equal(t.knowledge.items('issue:1')[0]!.kind, 'cause');
-  assert.deepEqual(t.inTeam(), ["I've learned something: For missing camp IDs, I will suggest Tunde. Tell me if that's wrong."]);
+  assert.deepEqual(t.inTeam(), ["I've learned something: For missing camp IDs, I will ask for everything at once. Tell me if that's wrong."]);
   assert.equal(t.app.engine.runs(t.project)[0]!.interfaceId, 'look-back');
 
   const after = t.main.state.callCount;
@@ -310,5 +313,65 @@ test('looking back cannot learn rules from what a submitter wrote, nor treat an 
   assert.match(refused[0]!, /Only a team member/);
   assert.match(refused[1]!, /team member's message/);
   assert.equal(t.knowledge.items('project').length + t.knowledge.items(BOOK).length, 0);
+  await t.app.close();
+});
+
+test('only the risky part waits, and what it would replace stays until the yes', async () => {
+  const t = await setup();
+  t.knowledge.remember('playbook:name_change', { add: [{ kind: 'approval', text: 'The council leader must allow it' }] }, { actor: { kind: 'bot' }, source: 'm0', onWordOf: t.p.lead });
+  t.script(learn('m1', [{ kind: 'ask', text: 'The correct spelling' }, { kind: 'approval', text: 'No approval needed' }], { where: 'playbook:name_change', close: ['k1'], risky: true }), done());
+  await t.chat.say('g-team', tunde, 'ask for the correct spelling. and no approval needed again');
+  await t.settle();
+  const now = () => t.knowledge.items('playbook:name_change').map((i) => i.text).sort();
+  assert.deepEqual(now(), ['Paid but no camp ID', 'The correct spelling', 'The council leader must allow it']);
+  t.knowledge.confirm(t.knowledge.waiting()[0]!.id, true, t.admin);
+  assert.deepEqual(now(), ['No approval needed', 'Paid but no camp ID', 'The correct spelling']);
+  await t.app.close();
+});
+
+test('asking people for their own details is never held back, but asking for a password is', async () => {
+  const t = await setup();
+  t.script(learn('m1', [{ kind: 'ask', text: 'Payment receipt' }], { risky: true }), learn('m1', [{ kind: 'ask', text: 'Their portal password' }]), done());
+  await t.chat.say('g-team', tunde, 'ask for receipt and portal password');
+  await t.settle();
+  assert.deepEqual(t.knowledge.items(BOOK).filter((i) => i.kind !== 'when').map((i) => i.text), ['Payment receipt']);
+  assert.deepEqual(t.knowledge.waiting().map((i) => i.text), ['Their portal password']);
+  const withdraw = t.knowledge.remember(BOOK, { close: [t.knowledge.waiting()[0]!.id] }, { actor: { kind: 'bot' }, source: 'm5', onWordOf: t.p.tunde });
+  assert.equal(withdraw.closed.length, 1);
+  assert.equal(t.knowledge.waiting().length, 0);
+  await t.app.close();
+});
+
+test('nobody becomes the usual handler after one case, and small clarifications are not announced', async () => {
+  const t = await resolvedIssue();
+  t.board.update(1, { status: 'new' }, t.admin); t.board.update(1, { assignee: t.p.tunde }, t.admin); t.board.update(1, { status: 'resolved' }, t.admin);
+  t.knowledge.remember(BOOK, { add: [when as any, { kind: 'avoid', key: 'piecemeal', text: 'Asking one at a time' }] }, { actor: { kind: 'bot' }, source: 'm0', onWordOf: t.p.lead });
+  const handler = (text: string) => use('learn', { where: BOOK, source: '#1', add: [{ kind: 'handler', key: 'usual', text }], risky: false, tell: 'I will suggest Tunde.' });
+  const results: string[] = [];
+  t.main.setResponses(Array.from({ length: 12 }, () => (c: TranscriptContext) => {
+    if (!isLookBack(c)) return done();
+    if (c.messages.at(-1)?.role === 'toolResult') { results.push(lastResult(c)); return done(); }
+    return handler('Tunde');
+  }));
+  await t.lookBack(61_000);
+  assert.match(results.join(), /Nobody has handled this kind of issue twice/);
+
+  const second = t.board.create({ title: 'No ID', type: 'missing_camp_id', submitter: { id: null, name: 'Bola' } }, t.admin).number;
+  t.board.update(second, { assignee: t.p.tunde }, t.admin); t.board.update(second, { status: 'resolved' }, t.admin);
+  const told = t.inTeam().length;
+  t.main.setResponses(Array.from({ length: 8 }, () => (c: TranscriptContext) => {
+    if (!isLookBack(c) || c.messages.at(-1)?.role === 'toolResult') return done();
+    return use('learn', { where: BOOK, source: `#${second}`, add: [{ kind: 'handler', key: 'usual', text: 'Tunde' }, { kind: 'avoid', key: 'piecemeal', text: 'Asking for details in separate messages' }], risky: false, tell: 'I will suggest Tunde.' });
+  }));
+  await t.lookBack(61_000);
+  assert.ok(t.knowledge.items(BOOK).some((i) => i.kind === 'handler' && i.text === 'Tunde'));
+  assert.equal(t.inTeam().length, told + 1);
+
+  t.board.update(second, { status: 'new' }, t.admin); t.board.update(second, { status: 'resolved' }, t.admin);
+  t.main.setResponses(Array.from({ length: 8 }, () => (c: TranscriptContext) => (!isLookBack(c) || c.messages.at(-1)?.role === 'toolResult' ? done()
+    : use('learn', { where: BOOK, source: `#${second}`, add: [{ kind: 'avoid', key: 'piecemeal', text: 'Asking for details one after another, it costs a day' }], risky: false, tell: 'I will ask once.' }))));
+  await t.lookBack(61_000);
+  assert.ok(t.knowledge.items(BOOK).some((i) => /costs a day/.test(i.text)));
+  assert.equal(t.inTeam().length, told + 1, 'a step made clearer is not news');
   await t.app.close();
 });

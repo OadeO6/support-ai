@@ -17,7 +17,7 @@ export const knowledgeSchema: ModuleSchema = {
     CREATE TABLE memory_items (
       row INTEGER PRIMARY KEY, project TEXT NOT NULL, place TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, key TEXT,
       text TEXT NOT NULL, source TEXT NOT NULL, claim INTEGER NOT NULL, team INTEGER NOT NULL, until TEXT, state TEXT NOT NULL,
-      replacedBy TEXT, change TEXT NOT NULL, at TEXT NOT NULL, seenAt TEXT NOT NULL
+      replacedBy TEXT, replaces TEXT NOT NULL, change TEXT NOT NULL, at TEXT NOT NULL, seenAt TEXT NOT NULL
     );
     CREATE INDEX memory_place ON memory_items (project, place, state);
     CREATE INDEX memory_id ON memory_items (project, id);
@@ -148,14 +148,15 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
 
     items: (place) => rowsOf(place).map(toItem),
     item: (id) => { const row = rowById(id); return row && toItem(row); },
-    remember(place, { add = [], close = [] }, change, { proposed = false, observed = false } = {}) {
+    remember(place, { add = [], close = [] }, change, { proposed = false, observed = false, replaces = [] } = {}) {
       if (!change.source) throw new Refused('Every memory item needs a source.');
       if (locked(place)) throw new Refused('The admin has locked this, so it can only be changed by them. Tell them what you would change.');
       return db.transaction(() => {
         const active = new Map<string, any>(rowsOf(place).map((row) => [row.id, row]));
         const closed: any[] = [];
         for (const id of close) {
-          const row = active.get(id);
+          const waiting = rowById(id);
+          const row = active.get(id) ?? (waiting?.place === place && waiting.state === 'proposed' ? waiting : undefined);
           if (!row) throw new Refused(`There is no active item ${id} in this memory.`);
           checkSource(place, row, change, observed);
           end(row, 'closed', null); active.delete(id); closed.push(row);
@@ -173,9 +174,9 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
               if (replaces) { end(row, 'replaced', id); active.delete(row.id); closed.push(row); }
             }
           }
-          const { lastInsertRowid } = db.prepare(`INSERT INTO memory_items (project, place, id, kind, key, text, source, claim, team, until, state, change, at, seenAt)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(project, place, id, item.kind, key, item.text.trim(), change.source, item.claim ? 1 : 0, item.team ? 1 : 0,
-            item.until ? new Date(item.until).toISOString() : null, proposed ? 'proposed' : 'active', JSON.stringify(change), now(), now());
+          const { lastInsertRowid } = db.prepare(`INSERT INTO memory_items (project, place, id, kind, key, text, source, claim, team, until, state, replaces, change, at, seenAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(project, place, id, item.kind, key, item.text.trim(), change.source, item.claim ? 1 : 0, item.team ? 1 : 0,
+            item.until ? new Date(item.until).toISOString() : null, proposed ? 'proposed' : 'active', JSON.stringify(replaces), JSON.stringify(change), now(), now());
           db.prepare('INSERT INTO memory_text (rowid, text) VALUES (?, ?)').run(lastInsertRowid, `${place.replace(/[:_-]/g, ' ')} ${(key ?? '').replaceAll('_', ' ')} ${item.text}`);
           const row = db.prepare('SELECT * FROM memory_items WHERE row = ?').get(lastInsertRowid) as any;
           if (!proposed) active.set(id, row);
@@ -192,7 +193,8 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
       return db.transaction(() => {
         end(row, 'closed', null);
         if (!yes) return { ...toItem(row), state: 'closed' as const };
-        const { added } = self.remember(row.place, { add: [{ kind: row.kind, key: row.key, text: row.text, claim: row.claim === 1, team: row.team === 1, until: row.until }] }, change);
+        const old = (JSON.parse(row.replaces) as string[]).filter((other) => rowById(other)?.state === 'active');
+        const { added } = self.remember(row.place, { close: old, add: [{ kind: row.kind, key: row.key, text: row.text, claim: row.claim === 1, team: row.team === 1, until: row.until }] }, change);
         db.prepare('UPDATE memory_items SET replacedBy = ? WHERE row = ?').run(added[0]!.id, row.row);
         return added[0]!;
       }).immediate();

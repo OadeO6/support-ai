@@ -11,7 +11,7 @@ import { lookBackOnIssue, lookBackOnDay, type LookBackParts } from './look-back.
 import { think } from './loop.ts';
 import { systemPrompt } from './prompt.ts';
 import type { Session, Store } from './store.ts';
-import { buildTools, issueText, type RunContext } from './tools.ts';
+import { buildTools, confirmers, issueText, type RunContext } from './tools.ts';
 import { issueLine, itemLine, messageLine, pdfText, plain, playbookText, who, type Looks } from './view.ts';
 
 /** Something other than a new message that the bot should look at. */
@@ -224,7 +224,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       if (material) {
         const context: RunContext = {
           project: id, chat: material.chat, interfaces, board: input.board, knowledge: input.knowledge, people: input.people, wakeups, clock, media: parts.media,
-          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, learned: [], toAdmin: [],
+          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, learned: [], toConfirm: [], toAdmin: [],
         };
         const thought = await think({
           accounts, candidates, thinking, maxSteps: maxSteps * 2, sessionId: `${id}-look-back`, system: material.system, history: [], tools: buildTools(context),
@@ -246,13 +246,30 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   const tellTeam = async (project: string, context: RunContext) => {
     const knowledge = parts.knowledge(project);
     const chat = interfaces.list(project).find((c) => c.slug === knowledge.timing('tell_learning'));
-    const { learned, toAdmin } = context;
+    const { learned, toConfirm, toAdmin } = context;
+    const people = projects.people(project);
     if (chat && learned.length > 0) {
       const text = learned.length === 1 ? `I've learned something: ${learned[0]!.tell} Tell me if that's wrong.` : `I've learned a few things:\n${learned.map((l) => `- ${l.tell}`).join('\n')}\nTell me if any of that is wrong.`;
       try {
         const message = await interfaces.send(project, chat.id, { text });
         for (const l of learned) store.learned.add(project, message.id, l.item);
       } catch (error) { console.error('could not tell the team what was learned', error); }
+    }
+    for (const { item, tell, by, source } of toConfirm) {
+      // Asked in their own chat if they have one, otherwise where the team is.
+      const [person] = confirmers(people, knowledge);
+      const own = person && interfaces.list(project).find((c) => c.kind === 'direct' && person.accounts?.some((a) => a.address === c.chat));
+      const target = own ?? chat;
+      if (!person || !target) { console.error(`[${project}] nobody could be asked about ${item}`); continue; }
+      // Their own words are clearer than a summary, but what was said in a private chat stays there.
+      const said = interfaces.message(project, source);
+      const quote = said && interfaces.get(project, said.interfaceId)?.kind === 'group' ? `"${said.text.replace(/@[pc]\d+/g, (id) => people.get(id.slice(1))?.name ?? interfaces.contact(project, id.slice(1))?.name ?? '').trim().slice(0, 200)}"` : undefined;
+      const name = by && by !== person.id ? people.get(by)?.name : undefined;
+      const from = name && quote ? `${name} said: ${quote}.` : name ? `${name} told me something I'd like to check with you first.` : "I'd like to check something with you first.";
+      try {
+        const message = await interfaces.send(project, target.id, { text: `@${person.id} ${from} ${tell} Is that right for every case from now on?` });
+        store.learned.add(project, message.id, item);
+      } catch (error) { console.error('could not ask for a yes', error); }
     }
     for (const problem of toAdmin) await alert(project, `About your instructions: ${problem}`);
   };
@@ -301,7 +318,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const context: RunContext = {
       project: id, chat, interfaces, board, knowledge, people, wakeups, clock, media: parts.media, links, look,
       events: new Set(triggers.map((t) => t.source).filter((source) => !source.startsWith('m'))),
-      seesImages: () => model?.input.includes('image') === true, lookingBack: false, learned: [], toAdmin: [],
+      seesImages: () => model?.input.includes('image') === true, lookingBack: false, learned: [], toConfirm: [], toAdmin: [],
     };
     const saw = situation({ chat, news, triggers, board, knowledge, context, look, files: files.texts });
     const prompt: UserMessage = { role: 'user', content: [

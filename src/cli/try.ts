@@ -1,8 +1,10 @@
 // Plays the camp's examples with a real AI and reports what it did.
-//   npm run try                all examples
-//   npm run try -- 4 5         only these
-//   npm run try -- --model opencode-go/gpt-6-luna --details
+//   ./support try                 the camp's examples
+//   ./support try learn           the learning stories
+//   ./support try 4 5 101         only these
+//   ./support try learn --times 3 --model provider/model --details
 import { examples } from '../../tests/live/examples.ts';
+import { learning } from '../../tests/live/learning.ts';
 import { openWorld } from '../../tests/live/world.ts';
 import { pace } from '../accounts/index.ts';
 import { loadModels } from './config.ts';
@@ -12,10 +14,13 @@ const args = process.argv.slice(2);
 const details = args.includes('--details');
 const named = args.indexOf('--model');
 const model = named >= 0 ? args[named + 1] : undefined;
-const wanted = args.filter((a, i) => /^\d+$/.test(a) && i !== named + 1).map(Number);
+const repeat = args.indexOf('--times');
+const times = repeat >= 0 ? Number(args[repeat + 1]) : 1;
+const wanted = args.filter((a, i) => /^\d+$/.test(a) && i !== named + 1 && i !== repeat + 1).map(Number);
 const { models, order, perMinute } = await loadModels(model);
 const turn = perMinute ? pace(perMinute) : undefined;
-const chosen = examples.filter((e) => wanted.length === 0 || wanted.includes(e.id));
+const pool = wanted.length > 0 ? [...examples, ...learning].filter((e) => wanted.includes(e.id)) : args.includes('learn') ? learning : examples;
+const chosen = Array.from({ length: times }, () => pool).flat();
 
 let passed = 0; let total = 0; let cost = 0; let tokens = 0;
 const failures: string[] = [];
@@ -31,10 +36,11 @@ async function worker() {
     const runs = world.runs();
     cost += runs.reduce((sum, r) => sum + r.cost, 0);
     tokens += runs.reduce((sum, r) => sum + r.tokensIn + r.tokensOut, 0);
+    const learnt = example.id > 100 ? world.memory() : [];
     const good = checks.filter((c) => c.ok).length;
     passed += good; total += checks.length + (problem ? 1 : 0);
     if (problem || good < checks.length) failures.push(`${example.id}. ${example.name}: ${[...checks.filter((c) => !c.ok).map((c) => c.name), problem].filter(Boolean).join('; ')}`);
-    const lines = [`\n━━ ${example.id}. ${example.name}  (${Math.round((Date.now() - started) / 1000)}s, ${runs.length} runs)`, ...world.story, ...checks.map((c) => `  ${c.ok ? '✔' : '✖'} ${c.name}`)];
+    const lines = [`\n━━ ${example.id}. ${example.name}  (${Math.round((Date.now() - started) / 1000)}s, ${runs.length} runs)`, ...world.story, ...learnt, ...checks.map((c) => `  ${c.ok ? '✔' : '✖'} ${c.name}`)];
     if (problem) lines.push(`  ✖ stopped: ${problem}`);
     if (details || problem || good < checks.length) {
       for (const run of runs) lines.push(`    · ${run.steps.map((s) => `${s.tool}${s.refused ? ` REFUSED (${s.result.slice(0, 140)})` : ''}${details ? ` ${JSON.stringify(s.args).slice(0, 300)}` : ''}`).join(' → ') || 'no action'} | ${run.note.replace(/\s+/g, ' ').slice(0, 300)}`);

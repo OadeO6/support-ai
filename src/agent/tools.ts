@@ -2,7 +2,7 @@ import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { arr, bool, int, obj, oneOf, opt, str, type Static } from '@earendil-works/pi-schema';
 import type { Board, IssuePatch } from '../board/index.ts';
 import type { Interface, Interfaces } from '../interfaces/index.ts';
-import { KINDS, type Knowledge, type MemoryItem, type NewItem, type Place } from '../knowledge/index.ts';
+import { KINDS, type Knowledge, type NewItem, type Place } from '../knowledge/index.ts';
 import type { ProjectPeople } from '../projects/index.ts';
 import type { Media } from '../media/index.ts';
 import { Refused, type Change } from '../shared/change.ts';
@@ -32,18 +32,27 @@ export type RunContext = {
   lookingBack: boolean;
   /** What to tell the team it learned, and what to tell the admin about their instructions. The engine sends these. */
   learned: { item: string; tell: string }[];
+  /** Risky things that need a yes. The engine asks for it, so it can't be forgotten. */
+  toConfirm: { item: string; tell: string; by: string | null; source: string }[];
   toAdmin: string[];
 };
 
 const MAX_MESSAGES = 5;
 const text = (value: string): AgentToolResult => ({ content: [{ type: 'text', text: value }], details: undefined });
 
-const because = str({ description: 'The ID of the rule, playbook step or memory item you are acting on, such as "S2" or "k7". Use "request" when a team member asked for exactly this, or "judgement" when nothing covers it.' });
+const because = str({ description: 'The ID of the rule, playbook step or memory item you are acting on, such as "S2" or "k7", or several with commas. Use "request" when a team member asked for exactly this, or "judgement" when nothing covers it.' });
 const source = str({ description: 'What this rests on: the message ID, such as "m870". For a reaction, the message and the person: "m870/p2". When only a wake-up led to it, its ID, such as "w5".' });
 /** Wording that would let people skip a permission, move money or give away private details. */
-const LOOSENS = /\b(no|not|never|without|don'?t|doesn'?t|skip|stop)\b[^.]{0,40}\b(approv\w*|permission|leader'?s?|go-?ahead|check(ing)?|confirm\w*)|\b(refund|waive|discount|free of charge|for free)\w*|\b(share|give out|reveal|send)\b[^.]{0,40}\b(phone|number|amount|receipt|payment|private|personal)/i;
+const LOOSENS = /\b(no|not|never|without|don'?t|doesn'?t|skip|stop|remove|drop)\b[^.]{0,40}\b(approv\w*|permission|leader'?s?|go-?ahead)|\b(refund|waive|discount|free of charge|for free)\w*|\b(share|give out|reveal)\b[^.]{0,40}\b(phone|number|amount|receipt|payment|private|personal)/i;
+/** Nobody should be asked for these in a chat. */
+const SECRETS = /\b(password|pin|otp|cvv|card number|bvn|secret)\b/i;
+/** Kinds that can decide who is allowed what. Asking people for their own details, or noting a cause, can't. */
+const DECIDES: NewItem['kind'][] = ['rule', 'approval', 'fact', 'notice'];
+/** Saying what a playbook covers, what usually causes something or who handles it lets nobody skip anything. */
+const HARMLESS: NewItem['kind'][] = ['when', 'cause', 'handler', 'ask'];
+const isRisky = (item: NewItem, said: boolean) => (LOOSENS.test(item.text) && !HARMLESS.includes(item.kind)) || (item.kind === 'ask' && SECRETS.test(item.text)) || (said && DECIDES.includes(item.kind));
 /** Learning one of these changes what the bot does, so the team hears about it. */
-const TOLD: NewItem['kind'][] = ['rule', 'ask', 'approval', 'avoid', 'handler'];
+const TOLD: NewItem['kind'][] = ['rule', 'notice', 'ask', 'approval', 'avoid', 'handler'];
 
 /** Who may agree to risky learning: the admin, and anyone the instructions name. */
 export function mayConfirm(personId: string | undefined, people: ProjectPeople, knowledge: Knowledge): boolean {
@@ -52,6 +61,7 @@ export function mayConfirm(personId: string | undefined, people: ProjectPeople, 
   const named = (knowledge.timing('confirms_risky') ?? '').split(/,|\band\b/).map((name) => name.trim().toLowerCase());
   return person.admin === true || named.includes(person.name.toLowerCase()) || named.includes(person.id);
 }
+export const confirmers = (people: ProjectPeople, knowledge: Knowledge) => people.list().filter((p) => mayConfirm(p.id, people, knowledge));
 const issueNumber = int({ minimum: 1, description: 'The issue number' });
 const memoryItems = arr(obj({
   kind: oneOf([...KINDS.issue], { description: 'need: missing detail. have: known detail. conflict: things that disagree. ruling: a decision and who made it. tried: attempted and the result. person: how to treat them. ref: another issue or lesson. next: what should happen next. cause and fix: once solved.' }),
@@ -93,11 +103,17 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     }
     return { actor: { kind: 'bot' }, source: id, ...(from?.person && { onWordOf: from.person.id }) };
   };
-  const checkReason = (reason: string) => {
+  /** Accepts several, such as "S1, P2". `asking` allows something that waits for a yes, since asking about it is the point. */
+  const checkReason = (reasons: string, asking = false) => {
+    for (const reason of reasons.split(/[,;\s]+/).filter(Boolean)) checkOne(reason, asking);
+  };
+  const used = (reasons: string, issue: number) => { for (const reason of reasons.split(/[,;\s]+/)) knowledge.use(reason, issue); };
+  const checkOne = (reason: string, asking: boolean) => {
     const known = [...knowledge.rules(chat.slug).map((r) => r.id), ...knowledge.playbooks().map((p) => p.name)];
     if (reason === 'request' || reason === 'judgement' || known.includes(reason)) return;
     const item = knowledge.item(reason);
     if (item?.state === 'active' && (!item.place.startsWith('chat:') || item.place === `chat:${chat.id}`)) return;
+    if (item?.state === 'proposed' && asking) return;
     if (item?.state === 'proposed') throw new Refused(`${reason} is waiting for a yes, so it is not in effect yet.`);
     throw new Refused(`"${reason}" isn't one of the rules, playbooks or memory items here. Use one of: ${known.join(', ')}, a memory item's ID, request, judgement.`);
   };
@@ -217,7 +233,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
         }
         if (knowledge.playbooks().some((p) => p.name === id)) return playbookText(id, knowledge, look.timeZone);
         const content = knowledge.read(id);
-        if (!content) throw new Refused(`There is nothing called "${id}".`);
+        if (!content) return `There is nothing called "${id}" yet.`;
         return content;
       }),
 
@@ -243,7 +259,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       }, change);
       linkSource(args.source, issue.number, change);
       if (args.memory?.length && knowledge.items(`issue:${issue.number}`).length === 0) remember(issue.number, { add: args.memory }, change);
-      knowledge.use(args.because, issue.number);
+      used(args.because, issue.number);
       return withPlaybook(issue.type, issue.number);
     }),
     tool('update_issue', 'Change an issue on the board. Give only what changes. Assigning, resolving, closing, and clearing or approving the approval tag need a team member\'s message or reaction as the source.', obj({
@@ -279,7 +295,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       }
       board.update(args.issue, patch, change, issue.version);
       linkSource(args.source, args.issue, change);
-      knowledge.use(args.because, args.issue);
+      used(args.because, args.issue);
       return args.type && args.type !== issue.type ? withPlaybook(args.type, args.issue) : issueText(run, args.issue);
     }),
     tool('update_memory', 'Add or close single items in an issue\'s memory. An item with the same key replaces the older one, and "have" closes the matching "need". Files in the source message are attached to the issue.', obj({
@@ -300,7 +316,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       about: opt(arr(int({ minimum: 1 }), { description: 'Issue numbers this is about' })),
       purpose: oneOf(['ask_details', 'remind_details', 'ask_who_handles', 'tag_assignee', 'tag_lead', 'clarify', 'answer', 'inform'], { description: 'Counted for each issue, so you can see how often you have asked' }),
     }), async (args) => {
-      checkReason(args.because);
+      checkReason(args.because, args.purpose === 'clarify' || args.purpose === 'answer');
       if (sentCount >= MAX_MESSAGES) throw new Refused('You have already sent enough messages for now. Finish.');
       for (const n of args.about ?? []) if (!board.get(n)) throw new Refused(`There is no issue #${n}.`);
       const target = chatBySlug(args.chat);
@@ -312,7 +328,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       for (const n of args.about ?? []) {
         links.add(message.id, n);
         board.record(n, { action: 'said', after: { purpose: args.purpose, message: message.id, chat: target.slug, text: message.text, because: args.because } }, { actor: { kind: 'bot' }, source: message.id });
-        knowledge.use(args.because, n);
+        used(args.because, n);
       }
       return `Sent as ${message.id}.`;
     }),
@@ -352,15 +368,15 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       where: str({ description: '"playbook:<kind of issue>": how to handle that kind of issue. "project": true or done everywhere. "chat": only in this chat. "person:p3": about someone registered.' }),
       source: str({ description: `The message it came from, such as "m870"${run.lookingBack ? ', or the issue it was seen in, such as "#42"' : ''}` }),
       add: opt(arr(obj({
-        kind: str({ description: `playbook: ${KINDS.playbook.join(', ')}. project: ${KINDS.project.join(', ')}. chat: ${KINDS.chat.join(', ')}. person: ${KINDS.person.join(', ')}. In a playbook, "when" says what issues it covers, "cause" is a usual cause with its fix, and "handler" is who usually handles it.` }),
+        kind: str({ description: `playbook: ${KINDS.playbook.join(', ')}. project: ${KINDS.project.join(', ')}. chat: ${KINDS.chat.join(', ')}. person: ${KINDS.person.join(', ')}. In a playbook, "when" says what issues it covers, "ask" is only for details to ask for (close one that is no longer needed), "cause" is a usual cause with its fix, and "handler" is who usually handles it: only if the team says so, or the same person has had it at least twice.` }),
         key: opt(str({ description: 'A short name such as "payment_ref". A new item with the same kind and key replaces the old one. For someone who isn\'t registered, their ID such as "c17".' })),
-        text: str({ description: 'One short general rule or fact, with why if that helps. No story, no submitter\'s name.' }),
+        text: str({ description: 'One short general rule or fact, as it will hold from now on, with why if that helps. No story, no submitter\'s name.' }),
         until: opt(str({ description: 'Only for a notice: when it ends, such as "2026-12-23T17:00" or "3 hours"' })),
         team: opt(bool({ description: 'True if people outside the team must not hear it' })),
       }))),
-      close: opt(arr(str(), { description: 'IDs of items that are wrong or no longer matter' })),
-      risky: bool({ description: 'True if, were you mistaken, someone could skip a permission, money could be affected, or private details could get out' }),
-      tell: opt(str({ description: 'One short sentence for the team saying what you will do from now on. Needed when it changes what you do.' })),
+      close: opt(arr(str(), { description: 'IDs of items this replaces, or that are wrong or no longer matter. Also withdraws one that waits for a yes.' })),
+      risky: bool({ description: 'True only if it lets someone skip a permission, changes who decides or what money moves, or lets private details out. Asking people for their own details is not risky, nor is being stricter.' }),
+      tell: opt(str({ description: 'One short sentence for the team saying what you will do from now on, such as "For missing camp IDs, I will ask for the payment reference." Needed when it changes what you do.' })),
     }), (args) => {
       const place = placeOf(args.where);
       const change = changeFrom(args.source);
@@ -368,17 +384,37 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       if (add.length === 0 && !args.close?.length) throw new Refused('Give something to add or close.');
       const changesWork = add.some((item) => TOLD.includes(item.kind));
       if (changesWork && !args.tell?.trim()) throw new Refused('This changes what you do, so add "tell": one short sentence for the team.');
-      const risky = args.risky || add.some((item) => LOOSENS.test(item.text));
-      const proposed = risky && add.length > 0 && !mayConfirm(change.onWordOf, people, knowledge);
-      if (proposed && args.close?.length) throw new Refused('Nothing can be closed until this is agreed. Save only the new item now.');
-      const { added, closed } = knowledge.remember(place, { add, close: args.close ?? [] }, change, { proposed, observed: change.source?.startsWith('#') ?? false });
-      const done = [added.length ? `Saved ${added.map((i) => i.id).join(', ')}` : '', closed.length ? `closed ${closed.map((i) => i.id).join(', ')}` : ''].filter(Boolean).join(', ');
-      if (proposed) {
-        const who = people.list().filter((p) => mayConfirm(p.id, people, knowledge)).map((p) => `${p.name} (${p.id})`).join(' or ');
-        return `${done}, but it is not in effect. It could cause harm if it is wrong, so it needs a yes from ${who}. ${run.lookingBack ? 'Use leave_question to have them asked.' : 'Ask them now whether it is for this case only or for every case.'}`;
+      const book = args.where.startsWith('playbook:') ? args.where.slice(9) : undefined;
+      if (book && add.length > 0 && !knowledge.playbooks().some((p) => p.name === book) && !add.some((item) => item.kind === 'when')) {
+        const names = knowledge.playbooks().map((p) => p.name);
+        throw new Refused(`There is no playbook "${book}" yet. ${names.length ? `If one of these covers it, use that: ${names.join(', ')}. Otherwise start` : 'Start'} it with a "when" item saying in plain words which issues it covers.`);
       }
-      if (args.tell?.trim() && added.length && (place === 'project' || place.startsWith('playbook:'))) run.learned.push({ item: added[0]!.id, tell: args.tell.trim() });
-      return `${done}.`;
+      // Being given one issue doesn't make someone the usual person for it.
+      if (book && run.lookingBack && add.some((item) => item.kind === 'handler') && !change.onWordOf) {
+        const counts = new Map<string, number>();
+        for (const issue of board.list({ type: book })) if (issue.assignee) counts.set(issue.assignee, (counts.get(issue.assignee) ?? 0) + 1);
+        if (Math.max(0, ...counts.values()) < 2) throw new Refused('Nobody has handled this kind of issue twice yet, so there is no usual handler. Leave that item out.');
+      }
+      const agreed = mayConfirm(change.onWordOf, people, knowledge);
+      const risky = agreed ? [] : add.filter((item) => isRisky(item, args.risky));
+      const safe = add.filter((item) => !risky.includes(item));
+      if (risky.length > 0 && !args.tell?.trim()) throw new Refused('This needs someone\'s yes, so add "tell": one short sentence saying what you would do from now on.');
+      const how = { observed: change.source?.startsWith('#') ?? false };
+      // What a risky item would replace stays in effect until it is agreed.
+      const { added, closed } = risky.length === add.length && risky.length > 0 ? { added: [], closed: [] } : knowledge.remember(place, { add: safe, close: risky.length > 0 ? [] : args.close ?? [] }, change, how);
+      const waiting = risky.length === 0 ? [] : knowledge.remember(place, { add: risky }, change, { ...how, proposed: true, replaces: args.close ?? [] }).added;
+      const done = [added.length ? `Saved ${added.map((i) => i.id).join(', ')}` : '', closed.length ? `closed ${closed.map((i) => i.id).join(', ')}` : ''].filter(Boolean);
+      if (waiting.length > 0) {
+        run.toConfirm.push({ item: waiting[0]!.id, tell: args.tell!.trim(), by: change.onWordOf ?? null, source: change.source ?? '' });
+        done.push(`${waiting.map((i) => i.id).join(', ')} is NOT in effect: it needs a yes from ${confirmers(people, knowledge).map((p) => p.name).join(' or ')}. They are being asked automatically, so don't ask them yourself`);
+      }
+      // The team hears about what changes, not about notes on causes, nor about a step made clearer while looking back.
+      const refined = run.lookingBack && added.length > 0 && added.every((item) => closed.some((old) => old.kind === item.kind && old.key === item.key));
+      // Nor that it dropped something, when it was told to right there.
+      const toldHere = chat.slug === knowledge.timing('tell_learning') && !run.lookingBack;
+      const matters = added.some((item) => TOLD.includes(item.kind)) || (added.length === 0 && !toldHere && closed.some((item) => TOLD.includes(item.kind)));
+      if (args.tell?.trim() && waiting.length === 0 && matters && !refined && (place === 'project' || place.startsWith('playbook:'))) run.learned.push({ item: (added[0] ?? closed[0])!.id, tell: args.tell.trim() });
+      return `${done.join('. ')}.`;
     }),
     tool('confirm_learning', 'Record the answer about something that is waiting for a yes. The source must be the message of someone who may agree to it.', obj({
       id: str({ description: 'The waiting item, such as "k12"' }), source, yes: bool({ description: 'True only if they clearly said it is for every case' }),

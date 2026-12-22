@@ -76,8 +76,8 @@ export interface Knowledge {
    * Refused when the memory would be too full, when it is locked, or when the source can't teach this.
    * `observed` means the source is a finished issue the bot looked back on, not something a person said.
    */
-  remember(place: Place, items: { add?: NewItem[]; close?: string[] }, change: Change, how?: { proposed?: boolean; observed?: boolean }): { added: MemoryItem[]; closed: MemoryItem[] };
-  /** Proposed items waiting for a yes. */
+  remember(place: Place, items: { add?: NewItem[]; close?: string[] }, change: Change, how?: { proposed?: boolean; observed?: boolean; /** With `proposed`: items to close once it is agreed. */ replaces?: string[] }): { added: MemoryItem[]; closed: MemoryItem[] };
+  /** Proposed items waiting for a yes. `close` can also withdraw one. */
   waiting(): MemoryItem[];
   /** The caller checks who may confirm. */
   confirm(id: string, yes: boolean, change: Change): MemoryItem;
