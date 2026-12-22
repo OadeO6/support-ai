@@ -1,0 +1,6 @@
+node_modules/
+.tools/
+data/
+.env
+projects/*/people.json
+projects/*/interfaces.json
