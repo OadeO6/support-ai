@@ -53,12 +53,16 @@ In 3 and 4, a separate run looks back. It can only change memory and playbooks, 
 - **Agreed:** one clear example is enough to start using something.
 - Don't save passing failures as facts.
 
-## Asking in order to learn
+## Asking for clarification
 
-The bot may ask when an answer would help future cases, for example: "Tunde often asks for the registration email on missing camp IDs. Should I ask for it from the start?"
+**Agreed:** the bot asks when something isn't obvious, or when it is safer to check. There is no fixed limit. It should be wise enough to know when to ask, as a sensible new team member would.
 
-- It asks in a registered private chat if there is one, otherwise in the team group.
-- One question at a time, never the same one twice, and not during a rush.
+**Proposed:** what helps it judge
+
+- Ask when a wrong guess could cause trouble, or when the answer would change what it does.
+- Don't ask what its instructions, memory or past cases already answer. Look there first.
+- Ask the person most likely to know, in a registered private chat or the team group.
+- Learn from the answer, so it doesn't need to ask again.
 
 ## Telling the team, and confirming
 
