@@ -139,15 +139,26 @@ _Avoid_: Thread
 ## Knowledge
 
 **Playbook**:
-The team's guidance for one type of issue: the details to ask for, whose approval is needed, and when a person should take over.
-_Avoid_: Script, prompt, rulebook
+How to handle one kind of issue. The admin can write one, and the bot writes and improves its own.
+_Avoid_: Procedure, workflow
 
 **Guardrail**:
 A limit the bot can never cross, enforced by code.
 
 **Lesson**:
-Something the bot has learned about how to work, from instructions, corrections or past issues. Lessons add to playbooks.
-_Avoid_: Memory, training
+One thing the bot has learned, wherever it is kept: a playbook step or a memory item.
+
+**Project Memory**:
+What the bot keeps about how the whole project works. Written by the bot, for the bot.
+
+**Interface Memory**:
+What the bot keeps about one chat, including people it met there who aren't in the project.
+
+**Person Memory**:
+What the bot keeps about someone registered in the project.
+
+**Notice**:
+Something true only for now, with an end date.
 
 **Issue Memory**:
 The AI's compact set of current facts about one issue, each with its source, and references to related issues, lessons and files. It holds what is true now, while the issue log holds what happened.

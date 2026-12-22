@@ -24,10 +24,9 @@ How the bot checks back, watches for things and looks over open issues is in [wa
 
 | Job | When | Result |
 |---|---|---|
-| Review corrections and instructions | After a conversation goes quiet | Lessons saved or suggested |
+| Look back over an issue | It is resolved or reopened | The playbook and memory are improved |
 | Complete the issue memory | An issue is resolved | Cause, fix and who solved it are added |
-| Look for patterns | Daily, at a quiet time | Lessons saved or suggested, by [risk](../product/learning.md#saved-straight-away-or-confirmed-first) |
-| Tidy lessons | Weekly | Duplicates merged, unused ones archived |
+| Look for patterns and tidy up | Nightly, if there is anything new | See [learning](../product/learning.md#when-it-learns) |
 
 Each job runs for one project at a time. These can wait, so they give way to live messages and run only when there is allowance to spare.
 

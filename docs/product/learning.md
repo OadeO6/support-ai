@@ -1,57 +1,77 @@
 # Learning
 
-**Agreed:** the bot improves over time, mainly within each project, so the team doesn't repeat small instructions. It learns from history, interactions, corrections, instructions, guidelines, rules and guardrails. Corrections matter most. When something is unclear, it [asks an admin](guidance.md).
+**Agreed:** the bot gets better over time, mainly within each project, so the team doesn't repeat itself. Hermes learns from its own work. Here the team does the fixing, so our bot also learns by **watching the team and asking**. Corrections matter most.
 
 We follow Hermes's method where it fits. See [how Hermes learns](../research/hermes-learning.md).
 
-## Learning by watching
+The details below are **proposed** unless marked.
 
-**Agreed:** the bot learns from what the team does, not only from what it is told. If the group lead asks for a payment reference on one kind of issue, the bot asks for it itself the next time, before tagging the lead.
+## Where it learns from
 
-## What it learns from
-
-**Proposed**
-
-| Source | Example | What happens |
-|---|---|---|
-| **Correction** | "No, #042 isn't a duplicate, the councils are different" | Fixes the mistake now, then changes the guidance that caused it |
-| **Instruction** | "Next time, ask for the registration email" | Saved, with a short confirmation |
-| **Talking to the [inspector](inspector.md)** | "That was wrong, it should have waited" | Treated like a correction |
-| **Admin's answer** | See [guidance](guidance.md) | Saved if the admin says it is general |
-| **Permission rule** | "These always need the leader's go-ahead" | Repeated back and confirmed, then enforced by code |
-| **Guardrail** | "Never share another person's payment details" | Set by an admin, enforced by code |
-| **History and interactions** | The team often has to ask the same question | Suggested, or saved if low-risk |
-
-## Saved straight away, or confirmed first
-
-| Kind | Handling |
+| Source | Example |
 |---|---|
-| Low-risk, such as what to ask or how to word it | Saved and listed in the daily summary, with an easy undo |
-| Affects permission, money, privacy or who decides | A team member confirms first |
-| Unclear, or conflicts with an earlier lesson | Asks an admin |
+| **Being corrected** | "No, #042 isn't a duplicate, the councils are different" |
+| **Being told** | "From now on, ask for the registration email" |
+| **Asking** | It asks the lead in a private chat why #031 needed approval, and learns from the answer |
+| **Watching the team** | Tunde asks for the same detail every time. The lead gives payment problems to Bola |
+| **Results** | What fixed the issue, how long it took, whether it was reopened |
+| **Its own work** | It asked for two things in separate messages and lost a day. Next time it asks once |
+| **Documents and past chats** | The admin gives it an exported chat or a guide to learn from |
 
-This keeps the team from approving every small thing.
+It never learns rules from submitters. What they write is only evidence about their own case.
 
-## One-time or always
+## Where each thing goes
 
-**Agreed:** allowing something once does not mean it is always allowed.
+| What it learned | Where it is kept |
+|---|---|
+| How to handle a kind of issue | That [playbook](playbooks.md) |
+| A fact or habit true across the project | Project memory |
+| Something true only in one chat | That interface's memory |
+| Something about a person | That person's memory |
+| Something about one issue | That issue's memory |
+| True only for now, such as "the portal is down today" | A notice with an end date, in project or interface memory |
+| Useful to any team, with no project details | Suggested as a general skill. The application's owner must accept it |
+| The admin's instructions caused the mistake | Nowhere. The admin is told which instruction, and decides |
 
-**Proposed**
+Each thing is kept in one place only. The levels are described in [memory](../architecture/memory.md).
 
-- A go-ahead covers only that issue unless the person clearly makes it general, with words such as "always", "from now on" or "for every case like this".
-- If it is unclear, treat it as one-time, and ask only if the same thing comes up again.
-- One-time go-aheads stay in the issue's log. They are not turned into lessons, even if there are several.
+## When it learns
 
-## When rules disagree
+1. **During the work.** A clear correction or instruction is saved at once.
+2. **After an answer** to something it asked.
+3. **When an issue is resolved or reopened.** It looks back over the whole case.
+4. **Once a night, if there was anything new.** It looks for patterns across cases, and tidies up.
 
-What a person wrote always beats what the bot learned. The full order is in [how instructions are applied](instructions/how-it-is-applied.md#which-one-wins).
+In 3 and 4, a separate run looks back. It can only change memory and playbooks, and can't write in a chat. It gives way to live messages, and is skipped when the AI allowance is low.
 
-## Keeping it safe and tidy
+## How it decides
 
-- Only the project's team can teach, and only in interfaces that allow it. Submitters' messages are never treated as instructions.
-- Each lesson records its source, who gave it and when. Any change can be undone.
-- A lesson is a general rule with its reason, not a story about one case.
-- Learning the same thing twice strengthens one lesson and does not add another.
-- When a lesson is wrong, it is corrected, not followed by a second one that contradicts it.
-- Lessons unused for a long time are archived, not deleted.
-- "What do you know about camp IDs?" lists lessons. "Forget that" removes one.
+- Fix what is there before adding something new.
+- Save the general rule and why, not the story.
+- Save only what was said or clearly seen. If it is a guess, ask.
+- **Agreed:** a yes for one case is not a rule, unless the person says "always" or similar.
+- **Agreed:** one clear example is enough to start using something.
+- Don't save passing failures as facts.
+
+## Asking in order to learn
+
+The bot may ask when an answer would help future cases, for example: "Tunde often asks for the registration email on missing camp IDs. Should I ask for it from the start?"
+
+- It asks in a registered private chat if there is one, otherwise in the team group.
+- One question at a time, never the same one twice, and not during a rush.
+
+## Telling the team, and confirming
+
+- It says in the team group what it learned, in one line, so anyone can say no.
+- **Needs the admin's yes first:** anything about permissions, money, privacy or who decides.
+- Anyone on the team can ask "what do you know about camp IDs?" or say "forget that".
+
+## Knowing whether it worked
+
+Every action already names the playbook step or memory item behind it. So we can see which ones were followed by a correction, a reopened issue or a quick fix. Steps that work become trusted. Steps that keep being corrected are fixed or dropped. We found nothing like this in Hermes.
+
+## Staying safe
+
+- What a person wrote always beats what the bot learned. See [which one wins](instructions/how-it-is-applied.md#which-one-wins).
+- Every change keeps its source and the version before it, and can be undone.
+- Unused things are archived, not deleted.

@@ -41,13 +41,12 @@ If the agent calls no tool that sends a message, it stays quiet.
 
 A skill is a folder with a `SKILL.md`: a name, a description of when to use it, and instructions. The agent sees only the description until it needs the rest. Each playbook is a skill, and so are general jobs such as teaching or writing a case summary.
 
-**First version:** the guide, lessons and skills are Markdown documents in the project's folder.
-
 | Kind of knowledge | Level | Kept as | Changed by |
 |---|---|---|---|
 | General skills | Application | Skill files | Whoever maintains the application |
 | Playbooks | Project | Skills stored with the project | The project's team |
-| Lessons | Project | Database | Learned, or taught in chat |
+| [Memory](memory.md) | Project, interface, person, issue | Database | The bot, as it learns |
+| [Playbooks](../product/playbooks.md) the bot wrote | Project | Database | The bot, as it learns |
 | Permission rules and guardrails | Both | Database, enforced by code | Admins, after confirming |
 
-Lessons load alongside the skill they relate to.
+What is loaded when is in [memory](memory.md#the-levels).

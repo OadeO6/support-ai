@@ -15,6 +15,7 @@ What the bot does. Words such as issue, blocker and lesson are defined in the [g
 | [issue-board/](issue-board/README.md) | Statuses, blockers, assignees and the log |
 | [approvals.md](approvals.md) | Getting a go-ahead from heads and leaders |
 | [guidance.md](guidance.md) | Asking an admin when unsure |
+| [playbooks.md](playbooks.md) | What the bot learns for each kind of issue, and how it grows |
 | [learning.md](learning.md) | How it learns and improves |
 | [inspector.md](inspector.md) | Asking an AI why the bot did something |
 | [group-behaviour.md](group-behaviour.md) | When to speak, follow up and summarise |

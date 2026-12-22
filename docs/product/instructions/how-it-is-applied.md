@@ -7,7 +7,7 @@
 3. The interface's rules
 4. The project's rules
 5. Playbooks
-6. Lessons the bot has learned
+6. What the bot learned: its own playbooks, then its memory
 
 - Nothing can override a guardrail.
 - For ordinary rules, the more specific one wins, so a group's rule beats the project's.
@@ -18,7 +18,8 @@
 ## What the bot sees each time
 
 - Always: the briefs, guardrails and timings, and the rules for the chat it is in
-- When relevant: the playbook for this kind of issue, and lessons that match
+- Also always: project memory and this chat's memory
+- When relevant: the playbook for this kind of issue, and memory of the people and issues involved
 - When it asks: reference documents
 
 If a project grows to many rules, only those that could apply are shown, because models follow a short list better than a long one.

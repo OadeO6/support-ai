@@ -21,7 +21,7 @@ An instruction set is everything a project's creator gives the bot so that it be
 | **Timings** | How long, how often, when not to? | Wait 1 minute before asking who will handle it |
 | **Tools and connections** | What may it use here? | Issue board, yes. Payment lookup, not yet |
 | **Examples** | What does good look like? | Short conversations with the expected result |
-| **Lessons** | What has it learned? | Written by the bot, kept apart from what people wrote |
+| **Learned** | What has it learned? | Its own playbooks and [memory](../../architecture/memory.md), kept apart from what people wrote |
 
 A **project** has its own set. Each **interface** has its own too, for what is special about that group or chat.
 
@@ -29,7 +29,7 @@ A **project** has its own set. Each **interface** has its own too, for what is s
 
 ```
 project/
-  brief.md   rules.md   guardrails.md   timings.md   lessons.md
+  brief.md   rules.md   guardrails.md   timings.md
   playbooks/<kind-of-issue>/
   reference/
   interfaces/<name>/
