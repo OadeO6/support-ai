@@ -24,6 +24,31 @@ Checked 2026-12-22 by reading the docs and source of Hermes Agent, commit `9d3cb
 - Don't save steps that never led to a fix.
 - Keep memory small, with a size limit.
 
+## The whole process, step by step
+
+Traced in the code on 2026-12-22, commit `9d3cb1c`. Still not run.
+
+1. **Before working**, the agent must look through its list of skills and open any that might fit, even partly.
+2. **While working**, it fixes a skill at once if it finds a step missing or wrong. This is separate from the review.
+3. **After its reply is sent**, a review may start: about every 10 user messages for memory, or 10 tool steps for skills. A new message from the person interrupts it.
+4. **The review** is a copy of the agent with the same conversation. It can read, and change only skills and memory. It can't send messages or act. A comment in the code puts it at about 30,000 tokens each time.
+5. **It decides where a thing belongs.** Memory is only for facts that matter every time. Anything about doing a kind of task, including the person's corrections, goes into that task's skill. Each fact is kept in one place.
+6. **It saves in this order:** fix the skill that was in use, extend a related one, add a reference page, and only then create a new skill.
+7. **Limits stop it going wrong.** It must reread a skill before changing it. Memory has a fixed size, and a full one refuses new entries until something is shortened or removed. A review that nobody asked for may add to memory but not delete from it.
+8. **It tells the person** in one line what it saved.
+9. **Every skill change is recorded** with copies from before and after, and one change can be reversed. A person can lock a skill so the agent can't touch it.
+10. **Clean-up** runs weekly when idle, by age. Merging overlapping skills with AI is off by default.
+
+There are also two commands: `/learn` turns a document, a folder or "what we just did" into a skill, and `/refine` starts a review now.
+
+It counts how often a skill is used, and whether it is used again after a fix. We found nothing that checks whether the skill led to a good result.
+
+## What doesn't carry over
+
+- **Hermes learns from its own work.** Our bot doesn't fix issues, our team does. So it must also learn by watching what the team asks, decides and does.
+- **It has one shared memory** for everyone allowed to talk to it. We found no rule that some people in a group may teach it and others may not.
+- **Its reviews count messages.** A busy group would trigger them constantly, for ordinary chat.
+
 ## Where it keeps memory
 
 | Layer | What it uses |
