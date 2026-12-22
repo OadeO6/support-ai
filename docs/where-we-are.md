@@ -6,7 +6,7 @@ Updated 2026-12-22. Read this first if you are picking the project up in a new s
 
 - **Design:** agreed in conversation with the project owner. What is settled is marked **Agreed** in the docs, and the rest **Proposed**.
 - **Built and tested with a pretend AI:** issue board, accounts and projects, people, interfaces, knowledge and issue memory, wake-ups, PDFs and images, and the [engine](architecture/engine.md). Run `npm test`.
-- **Not yet tried with a real AI.** `npm run try` is ready and needs an OpenCode Go key in `~/.config/support-assistant/env`. Which model to use is undecided until then.
+- **Not yet tried with a real AI.** `npm run try` is ready and needs a key in `~/.config/support-assistant/env`. A [free one](providers/free-for-testing.md) is enough for made-up tests. Which model to use is undecided until then.
 - **Not built:** simulator, dashboard, inspector, WhatsApp connection, background learning from history.
 - **Set up:** Node 24 in `.tools/node`, for this project only (put it first in `PATH`). Git is local to this server, with no remote.
 

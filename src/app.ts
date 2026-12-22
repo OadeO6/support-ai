@@ -13,10 +13,10 @@ import { diskStore, memoryStore } from './shared/files.ts';
 import { realClock, type Clock } from './shared/time.ts';
 import { openWakeUps, wakeupsSchema } from './wakeups/index.ts';
 
-export type AppOptions = { /** Leave out to keep everything in memory. */ dataFolder?: string; models: Models; modelOrder: string[]; clock?: Clock; engine?: EngineOptions };
+export type AppOptions = { /** Leave out to keep everything in memory. */ dataFolder?: string; models: Models; modelOrder: string[]; /** Waits until another AI call may start. */ aiTurn?: () => Promise<void>; clock?: Clock; engine?: EngineOptions };
 
 /** Puts the modules together. This is the only place that knows about all of them. */
-export function openApp({ dataFolder, models, modelOrder, clock = realClock, engine: engineOptions }: AppOptions) {
+export function openApp({ dataFolder, models, modelOrder, aiTurn, clock = realClock, engine: engineOptions }: AppOptions) {
   const db = openDb(dataFolder ? join(dataFolder, 'app.db') : ':memory:', [projectsSchema, interfacesSchema, boardSchema, knowledgeSchema, wakeupsSchema, agentSchema]);
   const users = openUsers(db);
   let interfaces: Interfaces;
@@ -35,7 +35,7 @@ export function openApp({ dataFolder, models, modelOrder, clock = realClock, eng
     return knowledges.get(project)!;
   };
   const wakeups = openWakeUps(db, clock);
-  const accounts = openAccounts(models, modelOrder, () => clock.now().getTime());
+  const accounts = openAccounts(models, modelOrder, () => clock.now().getTime(), aiTurn);
   const engine = createEngine({ projects, interfaces, board, knowledge, wakeups, accounts, store: openStore(db), media: openMedia(files), clock }, engineOptions);
   return {
     db, users, projects, interfaces, board, knowledge, wakeups, accounts, engine,

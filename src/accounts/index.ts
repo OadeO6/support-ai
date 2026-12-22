@@ -1,3 +1,4 @@
+import type { StreamFn } from '@earendil-works/pi-agent-core';
 import type { Api, Model, Models } from '@earendil-works/pi-ai';
 
 /** Why an AI call failed, which decides how long to leave that account alone. */
@@ -13,13 +14,25 @@ export function failureKind(message: string): Failure {
 /** The AI models a deployment may use, in order of preference, given as 'provider/model'. */
 export interface Accounts {
   readonly models: Models;
+  /** Makes one AI call, waiting its turn if calls are paced. */
+  readonly stream: StreamFn;
   /** Models worth trying now, best first. Rested accounts come before ones that just failed. */
   candidates(needs: { images: boolean }): Model<Api>[];
   failed(model: Model<Api>, message: string): Failure;
   worked(model: Model<Api>): void;
 }
 
-export function openAccounts(models: Models, order: string[], now: () => number = Date.now): Accounts {
+/** Spreads calls out so no more than `perMinute` start in any minute. */
+export function pace(perMinute: number): () => Promise<void> {
+  let next = 0;
+  return async () => {
+    const at = Math.max(Date.now(), next);
+    next = at + 60_000 / perMinute;
+    if (at > Date.now()) await new Promise((resolve) => setTimeout(resolve, at - Date.now()));
+  };
+}
+
+export function openAccounts(models: Models, order: string[], now: () => number = Date.now, turn?: () => Promise<void>): Accounts {
   const resting = new Map<string, number>();
   const chosen = order.map((name) => {
     const slash = name.indexOf('/');
@@ -30,6 +43,10 @@ export function openAccounts(models: Models, order: string[], now: () => number 
   if (chosen.length === 0) throw new Error('No AI model is set.');
   return {
     models,
+    async stream(model, context, options) {
+      await turn?.();
+      return models.streamSimple(model, context, options);
+    },
     candidates({ images }) {
       const usable = images ? chosen.filter((m) => m.input.includes('image')) : chosen;
       // If none can see images, the text is still worth handling.

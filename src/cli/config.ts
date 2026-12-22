@@ -7,14 +7,22 @@ import { builtinModels } from '@earendil-works/pi-ai/providers/all';
 /** Keys live outside the project folder, so they can't be saved with the code by accident. */
 export const KEY_FILE = join(homedir(), '.config', 'support-assistant', 'env');
 
-/** Tried in this order. Override with SUPPORT_MODELS=provider/model,provider/model. */
-const DEFAULT_MODELS = 'opencode-go/glm-5.3-flash,opencode-go/gpt-6-luna';
+/**
+ * The accounts we know how to use, best first. Free ones are for made-up test conversations only: they are limited,
+ * and what is sent may be used to improve the provider's products.
+ */
+const ACCOUNTS = [
+  { key: 'OPENCODE_API_KEY', provider: 'opencode-go', models: ['opencode-go/glm-5.3-flash', 'opencode-go/gpt-6-luna'], perMinute: undefined, testOnly: false },
+  { key: 'NVIDIA_API_KEY', provider: 'nvidia', models: ['nvidia/z-ai/glm-5.3-flash', 'nvidia/minimaxai/minimax-m3.1-flash'], perMinute: 30, testOnly: true },
+  { key: 'GEMINI_API_KEY', provider: 'google', models: ['google/gemini-3.5-flash-lite'], perMinute: 12, testOnly: true },
+];
 
-export function loadModels(): { models: Models; order: string[] } {
+/** Uses `chosen`, or SUPPORT_MODELS=provider/model,provider/model, or the first account that has a key. */
+export function loadModels(chosen?: string): { models: Models; order: string[]; perMinute: number | undefined; testOnly: boolean } {
   if (existsSync(KEY_FILE)) process.loadEnvFile(KEY_FILE);
-  const order = (process.env.SUPPORT_MODELS || DEFAULT_MODELS).split(',').map((name) => name.trim()).filter(Boolean);
-  if (order.some((name) => name.startsWith('opencode-go/')) && !process.env.OPENCODE_API_KEY) {
-    throw new Error(`There is no OpenCode Go key yet. Add it to ${KEY_FILE}`);
-  }
-  return { models: builtinModels(), order };
+  const asked = (chosen ?? process.env.SUPPORT_MODELS ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+  const account = asked.length > 0 ? ACCOUNTS.find((a) => asked[0]!.startsWith(`${a.provider}/`)) : ACCOUNTS.find((a) => process.env[a.key]);
+  if (asked.length === 0 && !account) throw new Error(`There is no AI key yet. Add one to ${KEY_FILE}`);
+  if (account && !process.env[account.key]) throw new Error(`${account.key} is empty in ${KEY_FILE}`);
+  return { models: builtinModels(), order: asked.length > 0 ? asked : account!.models, perMinute: account?.perMinute, testOnly: account?.testOnly ?? false };
 }

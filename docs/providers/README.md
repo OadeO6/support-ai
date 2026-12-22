@@ -17,3 +17,5 @@ The outside services we depend on, and what their terms say. **Checked 2026-12-2
 The licences of code we use are in [code-licences.md](code-licences.md). Breaking a provider's terms could mean blocked requests, a limited account or a suspended one.
 
 Tasks are in [todo/legal.md](../todo/legal.md).
+
+For trying the bot without a subscription, see [free accounts for testing](free-for-testing.md).

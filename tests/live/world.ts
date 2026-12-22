@@ -20,9 +20,9 @@ function instructions(): Record<string, string> {
 }
 
 /** A published camp project on a pretend WhatsApp, run by a real AI. Time can be skipped. */
-export async function openWorld(models: Models, modelOrder: string[]) {
+export async function openWorld(models: Models, modelOrder: string[], aiTurn?: () => Promise<void>) {
   let time = Date.parse('2026-12-22T09:00:00Z');
-  const app = openApp({ models, modelOrder, clock: { now: () => new Date(time) }, engine: { settleMs: 30, maxWaitMs: 200, retryMs: [3_600_000] } });
+  const app = openApp({ models, modelOrder, ...(aiTurn && { aiTurn }), clock: { now: () => new Date(time) }, engine: { settleMs: 30, maxWaitMs: 200, retryMs: [3_600_000] } });
   const chat = fakeChat();
   await app.interfaces.addAdapter(chat.adapter);
   const owner = await app.users.signUp({ name: 'Sam', email: 'sam@example.com', password: 'only for this test' });
@@ -50,12 +50,12 @@ export async function openWorld(models: Models, modelOrder: string[]) {
     shownSent = chat.sent.length; shownReactions = chat.reactions.length;
   };
   const settle = async () => {
-    const limit = Date.now() + 150_000;
+    const limit = Date.now() + 240_000;
     do {
       await new Promise((r) => setTimeout(r, 40));
       const failed = app.engine.runs(project, undefined, 1)[0]?.error;
       if (failed) throw new Error(`The AI call failed: ${failed.slice(0, 200)}`);
-      if (Date.now() > limit) throw new Error('The bot took more than 150 seconds.');
+      if (Date.now() > limit) throw new Error('The bot took more than 4 minutes.');
     } while (app.engine.busy());
     showBot();
   };

@@ -4,6 +4,7 @@
 //   npm run try -- --model opencode-go/gpt-6-luna --details
 import { examples } from '../../tests/live/examples.ts';
 import { openWorld } from '../../tests/live/world.ts';
+import { pace } from '../accounts/index.ts';
 import { loadModels } from './config.ts';
 
 const AT_ONCE = 4;
@@ -12,7 +13,8 @@ const details = args.includes('--details');
 const named = args.indexOf('--model');
 const model = named >= 0 ? args[named + 1] : undefined;
 const wanted = args.filter((a, i) => /^\d+$/.test(a) && i !== named + 1).map(Number);
-const { models, order } = loadModels();
+const { models, order, perMinute } = loadModels(model);
+const turn = perMinute ? pace(perMinute) : undefined;
 const chosen = examples.filter((e) => wanted.length === 0 || wanted.includes(e.id));
 
 let passed = 0; let total = 0; let cost = 0; let tokens = 0;
@@ -21,7 +23,7 @@ const queue = [...chosen];
 
 async function worker() {
   for (let example = queue.shift(); example; example = queue.shift()) {
-    const world = await openWorld(models, model ? [model] : order);
+    const world = await openWorld(models, order, turn);
     const checks: { name: string; ok: boolean }[] = [];
     const started = Date.now();
     let problem = '';
@@ -42,5 +44,5 @@ async function worker() {
   }
 }
 await Promise.all(Array.from({ length: Math.min(AT_ONCE, chosen.length) }, worker));
-console.log(`\n${passed} of ${total} checks passed on ${model ?? order[0]}. ${Math.round(tokens / 1000)}k tokens, about $${cost.toFixed(3)} at list prices.`);
+console.log(`\n${passed} of ${total} checks passed on ${order[0]}. ${Math.round(tokens / 1000)}k tokens, about $${cost.toFixed(3)} at list prices.`);
 if (failures.length) { console.log('Not as expected:'); for (const f of failures.sort((a, b) => parseInt(a) - parseInt(b))) console.log(`  ${f}`); process.exitCode = 1; }

@@ -217,7 +217,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
         model: model ?? candidates[0]!, thinkingLevel: thinking, tools: buildTools(context),
         messages: [{ role: 'system', content: systemPrompt({ project, chat, chats: interfaces.list(id), people, knowledge }), timestamp: 0 }, ...withSummary(session)] as AgentMessage[],
       },
-      streamFn: accounts.models.streamSimple.bind(accounts.models),
+      streamFn: accounts.stream,
       sessionId: `${id}-${chat.id}`,
       toolExecution: 'sequential',
       finishTurn: async () => (++steps >= maxSteps ? { action: 'end' } : undefined),
