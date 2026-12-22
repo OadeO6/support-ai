@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Runs a command with this project's own Node, such as: ./support login, ./support try 4 5, ./support test
+cd "$(dirname "$0")" || exit 1
+[ -n "$1" ] || { echo "Use: ./support login | try | test"; exit 1; }
+PATH="$PWD/.tools/node/bin:$PATH" exec npm run -s "$1" -- "${@:2}"
