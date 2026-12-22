@@ -46,3 +46,6 @@ async function worker() {
 await Promise.all(Array.from({ length: Math.min(AT_ONCE, chosen.length) }, worker));
 console.log(`\n${passed} of ${total} checks passed on ${order[0]}. ${Math.round(tokens / 1000)}k tokens, about $${cost.toFixed(3)} at list prices.`);
 if (failures.length) { console.log('Not as expected:'); for (const f of failures.sort((a, b) => parseInt(a) - parseInt(b))) console.log(`  ${f}`); process.exitCode = 1; }
+
+// Some accounts keep a connection open for minutes, which would keep this command from ending.
+process.exit();

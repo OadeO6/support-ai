@@ -28,6 +28,7 @@ It moves to the next account and carries on from the same step. If none work, it
 
 ## Trying it
 
+- `./support chat` lets you talk to it in the terminal as Ada, the group lead or others, skip time, and ask why it did something.
 - `./support test` checks the code with a pretend AI.
 - `./support try` plays the [camp's examples](../../templates/camp/interfaces/support-group/examples.md) with a real AI, skipping the waiting. `./support try 4 5 --details` plays only those and shows each step. `--model provider/model` compares models.
 - Accounts are [connected](../providers/connecting.md) with `./support login`.

@@ -6,7 +6,7 @@ Updated 2026-12-22. Read this first if you are picking the project up in a new s
 
 - **Design:** agreed in conversation with the project owner. What is settled is marked **Agreed** in the docs, and the rest **Proposed**.
 - **Built and tested with a pretend AI:** issue board, accounts and projects, people, interfaces, knowledge and issue memory, wake-ups, PDFs and images, and the [engine](architecture/engine.md). Run `npm test`.
-- **Not yet tried with a real AI.** `./support try` plays the examples and needs an AI account, connected with [`./support login`](providers/connecting.md). A [free one](providers/free-for-testing.md) is enough for made-up tests. Which model to use is undecided until then.
+- **Tried with a real AI:** all 40 checks in the 15 camp examples passed on `openai-codex/gpt-6.2-sol`, in one run on 2026-12-22. `gpt-6-luna` took about 30 seconds for each run, too slow to finish. `./support try` repeats this, and `./support chat` lets you talk to the bot yourself. AI accounts are connected with [`./support login`](providers/connecting.md).
 - **Not built:** simulator, dashboard, inspector, WhatsApp connection, background learning from history.
 - **Set up:** Node 24 in `.tools/node`, for this project only (put it first in `PATH`). Git is local to this server, with no remote.
 
@@ -22,5 +22,4 @@ Updated 2026-12-22. Read this first if you are picking the project up in a new s
 
 ## Next
 
-1. Play the camp's examples with a real AI, compare models, and correct the instructions and engine until it behaves as expected.
-2. Then the simulator, designed in Figma first. The rest is in the [build order](todo/README.md#build-order).
+The full outline and order are in [todo/](todo/README.md).
