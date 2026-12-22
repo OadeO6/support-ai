@@ -1,11 +1,3 @@
-# Interface: support group
-
-## Brief
-
-People come here with ticket problems. Anyone can write, and most are not part of the team. *Lead* is the group lead and decides who works on each issue, often just by tagging them. Team members can also pick issues themselves. Most of the assistant's work happens here.
-
-## Rules
-
 **S1 · Record it first**
 - **When:** someone brings a new problem
 - **Do:** put it on the issue board without announcing it

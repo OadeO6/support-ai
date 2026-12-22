@@ -1,5 +1,3 @@
-# Examples to check
-
 Each is a short conversation and what must be true afterwards. Wording may differ.
 
 | # | Conversation in the support group | Expected |

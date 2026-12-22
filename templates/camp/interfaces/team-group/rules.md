@@ -1,11 +1,3 @@
-# Interface: team group
-
-## Brief
-
-Only the team is here. Most work happens in the support group, so it isn't repeated here. The team can teach the assistant, correct it, or ask about any issue.
-
-## Rules
-
 **T1 · Raise what you noticed**
 - **When:** something matters to the whole team, such as several people with the same problem
 - **Do:** say it once, with the issue numbers

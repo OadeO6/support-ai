@@ -9,5 +9,10 @@ export type Change = {
   source?: string;
 };
 
+/** The person whose word a change rests on: the one named, or the person who made it. */
+export function wordOf(change: Change): string | undefined {
+  return change.onWordOf ?? (change.actor.kind === 'person' ? change.actor.personId : undefined);
+}
+
 /** A change that was refused. The message is shown to the AI or the person, so say what to do instead. */
 export class Refused extends Error {}
