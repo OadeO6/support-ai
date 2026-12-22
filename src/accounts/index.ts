@@ -1,0 +1,46 @@
+import type { Api, Model, Models } from '@earendil-works/pi-ai';
+
+/** Why an AI call failed, which decides how long to leave that account alone. */
+export type Failure = 'limit' | 'login' | 'temporary';
+const REST: Record<Failure, number> = { limit: 15 * 60_000, login: 60 * 60_000, temporary: 60_000 };
+
+export function failureKind(message: string): Failure {
+  if (/\b(402|429)\b|quota|rate.?limit|usage limit|too many requests|insufficient|credit|billing/i.test(message)) return 'limit';
+  if (/\b(401|403)\b|api.?key|unauthori[sz]ed|forbidden|not configured|no auth|log.?in|expired/i.test(message)) return 'login';
+  return 'temporary';
+}
+
+/** The AI models a deployment may use, in order of preference, given as 'provider/model'. */
+export interface Accounts {
+  readonly models: Models;
+  /** Models worth trying now, best first. Rested accounts come before ones that just failed. */
+  candidates(needs: { images: boolean }): Model<Api>[];
+  failed(model: Model<Api>, message: string): Failure;
+  worked(model: Model<Api>): void;
+}
+
+export function openAccounts(models: Models, order: string[], now: () => number = Date.now): Accounts {
+  const resting = new Map<string, number>();
+  const chosen = order.map((name) => {
+    const slash = name.indexOf('/');
+    const model = models.getModel(name.slice(0, slash), name.slice(slash + 1));
+    if (!model) throw new Error(`Unknown AI model "${name}". Use provider/model.`);
+    return model;
+  });
+  if (chosen.length === 0) throw new Error('No AI model is set.');
+  return {
+    models,
+    candidates({ images }) {
+      const usable = images ? chosen.filter((m) => m.input.includes('image')) : chosen;
+      // If none can see images, the text is still worth handling.
+      const list = usable.length > 0 ? usable : chosen;
+      return list.filter((m) => (resting.get(m.provider) ?? 0) <= now());
+    },
+    failed(model, message) {
+      const kind = failureKind(message);
+      resting.set(model.provider, now() + REST[kind]);
+      return kind;
+    },
+    worked: (model) => { resting.delete(model.provider); },
+  };
+}

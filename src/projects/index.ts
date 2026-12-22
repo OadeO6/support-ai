@@ -11,7 +11,7 @@ export const projectsSchema: ModuleSchema = {
   steps: [`
     CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, about TEXT NOT NULL, password TEXT NOT NULL, createdAt TEXT NOT NULL);
     CREATE TABLE sessions (token TEXT PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users (id), expiresAt TEXT NOT NULL);
-    CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL, botName TEXT NOT NULL, state TEXT NOT NULL, createdAt TEXT NOT NULL);
+    CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL, botName TEXT NOT NULL, state TEXT NOT NULL, alertsTo TEXT, createdAt TEXT NOT NULL);
     CREATE TABLE people (
       id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects (id), name TEXT NOT NULL, about TEXT NOT NULL,
       team INTEGER NOT NULL, admin INTEGER NOT NULL, userId INTEGER REFERENCES users (id), UNIQUE (project, userId)
@@ -86,7 +86,8 @@ export function openUsers(db: Db): Users {
 
 /** `hasInterface` is asked before publishing, so this module doesn't need to know how interfaces work. */
 export function openProjects(db: Db, { hasInterface }: { hasInterface: (projectId: string) => boolean }): Projects {
-  const get = (id: string) => db.prepare("SELECT 'pr' || id AS id, name, botName, state, createdAt FROM projects WHERE id = ?").get(idOf('pr', id)) as Project | undefined;
+  const all = "SELECT 'pr' || id AS id, name, botName, state, alertsTo, createdAt FROM projects";
+  const get = (id: string) => db.prepare(`${all} WHERE id = ?`).get(idOf('pr', id)) as Project | undefined;
   const must = (id: string) => {
     const project = get(id);
     if (!project) throw new Refused('There is no such project.');
@@ -182,16 +183,17 @@ export function openProjects(db: Db, { hasInterface }: { hasInterface: (projectI
       return must(id);
     },
     get,
+    list: () => db.prepare(`${all} ORDER BY id`).all() as Project[],
     listFor(userId) {
       const rows = db.prepare("SELECT 'pr' || project AS id FROM people WHERE userId = ? ORDER BY project").all(idOf('u', userId)) as { id: string }[];
       return rows.map(({ id }) => ({ ...must(id), me: people(id).byUser(userId)! }));
     },
-    rename(id, patch) {
+    update(id, patch) {
       const project = must(id);
       const name = patch.name?.trim() ?? project.name;
       const botName = patch.botName?.trim() ?? project.botName;
       if (!name || !botName) throw new Refused('The project and the bot both need a name.');
-      db.prepare('UPDATE projects SET name = ?, botName = ? WHERE id = ?').run(name, botName, idOf('pr', id));
+      db.prepare('UPDATE projects SET name = ?, botName = ?, alertsTo = ? WHERE id = ?').run(name, botName, patch.alertsTo === undefined ? project.alertsTo : patch.alertsTo, idOf('pr', id));
       return must(id);
     },
     setState(id, state) {

@@ -15,6 +15,8 @@ Updated 2026-12-22. Read this first if you are picking the project up in a new s
 - Behaviour belongs in a project's [instruction set](product/instructions/README.md), not in code.
 - Everything must work with more than one chat app. WhatsApp comes first, through the [simulator](architecture/simulator.md).
 - The owner wants groundwork finished in one session before splitting work between sessions. A forked session named `issue-board` was started and stopped before writing anything.
+- **One area at a time, done well.** The engine is finished and tested before anything else starts.
+- **Web pages are designed first.** Before building the simulator or dashboard, put the designs in the owner's [Figma file](https://www.figma.com/design/MmlFjnXHKEIBw2BdlfpeAI/Untitled) for approval. Not before the engine is done.
 - Follow Hermes's approach where it fits. Provider terms are handled later.
 
 ## Next

@@ -2,6 +2,7 @@ import { anyWord } from '../shared/search.ts';
 import type { People } from '../projects/index.ts';
 import { Refused, wordOf, type Change } from '../shared/change.ts';
 import type { Db, ModuleSchema } from '../shared/db.ts';
+import { realClock, type Clock } from '../shared/time.ts';
 import { MEMORY_KINDS, type Doc, type Knowledge, type Lesson, type MemoryItem, type MemoryKind, type Rule } from './api.ts';
 
 export * from './api.ts';
@@ -44,8 +45,8 @@ function tableValue(content: string | undefined, name: string): string | undefin
   return undefined;
 }
 
-export function openKnowledge(db: Db, project: string, people: People): Knowledge {
-  const now = () => new Date().toISOString();
+export function openKnowledge(db: Db, project: string, people: People, clock: Clock = realClock): Knowledge {
+  const now = () => clock.now().toISOString();
   const person = (change: Change) => { const id = wordOf(change); return id === undefined ? undefined : people.get(id); };
 
   const latest = 'SELECT path, content, version, at, by FROM docs AS d WHERE project = ? AND version = (SELECT MAX(version) FROM docs WHERE project = d.project AND path = d.path)';

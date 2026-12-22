@@ -8,6 +8,8 @@ export type Project = {
   /** The name the bot goes by in this project's chats. */
   botName: string;
   state: ProjectState;
+  /** The interface that is told when something is wrong with the bot itself. */
+  alertsTo: string | null;
   createdAt: string;
 };
 
@@ -56,9 +58,10 @@ export interface Projects {
   /** The creator becomes the project's admin and its first person. */
   create(project: { name: string; botName: string }, creator: User): Project;
   get(id: string): Project | undefined;
+  list(): Project[];
   /** Projects this user is linked to as a person. */
   listFor(userId: string): (Project & { me: Person })[];
-  rename(id: string, patch: { name?: string; botName?: string }): Project;
+  update(id: string, patch: { name?: string; botName?: string; alertsTo?: string | null }): Project;
   /** Publishing needs at least one registered interface. */
   setState(id: string, state: ProjectState): Project;
   people(projectId: string): ProjectPeople;

@@ -92,7 +92,7 @@ export interface Interfaces {
   get(project: string, id: string): Interface | undefined;
 
   message(project: string, id: string): Message | undefined;
-  /** Oldest first. */
+  /** Oldest first. The latest ones, or with `after`, the ones that came right after it. */
   history(project: string, interfaceId: string, options?: { limit?: number; after?: string; before?: string }): Message[];
   search(project: string, text: string, limit?: number): Message[];
   contact(project: string, id: string): Contact | undefined;

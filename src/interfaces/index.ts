@@ -4,6 +4,7 @@ import { Refused } from '../shared/change.ts';
 import type { Db, ModuleSchema } from '../shared/db.ts';
 import type { FileStore } from '../shared/files.ts';
 import { anyWord } from '../shared/search.ts';
+import { realClock, type Clock } from '../shared/time.ts';
 import type { Adapter, ChatEvent, Contact, Incoming, Interface, Interfaces, Member, Message, StoredFile } from './api.ts';
 
 export type * from './api.ts';
@@ -40,7 +41,7 @@ const MAX_FILE = 20 * 1024 * 1024;
 const BOT = 0;
 const idOf = (prefix: string, id: string) => (new RegExp(`^${prefix}[1-9]\\d*$`).test(id) ? Number(id.slice(prefix.length)) : -1);
 
-export function openInterfaces(db: Db, { projects, files }: { projects: Projects; files: FileStore }): Interfaces {
+export function openInterfaces(db: Db, { projects, files, clock = realClock }: { projects: Projects; files: FileStore; clock?: Clock }): Interfaces {
   const adapters = new Map<string, Adapter>();
   const listeners = new Set<(event: ChatEvent) => void>();
   /** Events in one chat are saved one after another, so a slow download can't put them out of order. */
@@ -235,7 +236,8 @@ export function openInterfaces(db: Db, { projects, files }: { projects: Projects
 
     message: (project, id) => messageById(project, idOf('m', id)),
     history(project, interfaceId, { limit = 50, after, before } = {}) {
-      const rows = db.prepare(`SELECT * FROM (SELECT * FROM messages WHERE project = ? AND interface = ? AND id > ? AND id < ? ORDER BY id DESC LIMIT ?) ORDER BY id`)
+      const order = after === undefined ? 'DESC' : 'ASC';
+      const rows = db.prepare(`SELECT * FROM (SELECT * FROM messages WHERE project = ? AND interface = ? AND id > ? AND id < ? ORDER BY id ${order} LIMIT ?) ORDER BY id`)
         .all(project, idOf('i', interfaceId), after ? idOf('m', after) : 0, before ? idOf('m', before) : Number.MAX_SAFE_INTEGER, limit);
       return rows.map(toMessage);
     },
@@ -280,7 +282,7 @@ export function openInterfaces(db: Db, { projects, files }: { projects: Projects
       const sent = await adapter.send(chat.chat, { text: shown, tags, ...(reply && adapter.supports.replies && { replyTo: reply.external }) });
       return db.transaction(() => {
         const { lastInsertRowid } = db.prepare(`INSERT INTO messages (project, interface, external, contact, text, replyTo, taggedBot, voice, at)
-          VALUES (?, ?, ?, NULL, ?, ?, 0, 0, ?)`).run(project, idOf('i', chat.id), sent.id, kept, reply?.id ?? null, new Date().toISOString());
+          VALUES (?, ?, ?, NULL, ?, ?, 0, 0, ?)`).run(project, idOf('i', chat.id), sent.id, kept, reply?.id ?? null, clock.now().toISOString());
         index(Number(lastInsertRowid), kept);
         return messageById(project, Number(lastInsertRowid))!;
       }).immediate();

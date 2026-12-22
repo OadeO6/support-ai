@@ -1,6 +1,7 @@
 import type { People } from '../projects/api.ts';
 import { Refused, wordOf, type Change } from '../shared/change.ts';
 import type { Db, ModuleSchema } from '../shared/db.ts';
+import { realClock, type Clock } from '../shared/time.ts';
 import type { Board, BoardEvent, Issue, IssueFile, IssuePatch, LogEntry, NewIssue, Note } from './api.ts';
 
 export type * from './api.ts';
@@ -56,9 +57,9 @@ function toIssue(row: Row): Issue {
   } as Issue;
 }
 
-export function openBoard(db: Db, project: string, people: People): Board {
+export function openBoard(db: Db, project: string, people: People, clock: Clock = realClock): Board {
   const listeners = new Set<(event: BoardEvent) => void>();
-  const now = () => new Date().toISOString();
+  const now = () => clock.now().toISOString();
 
   const announce = (event: BoardEvent) => {
     for (const listener of listeners) {

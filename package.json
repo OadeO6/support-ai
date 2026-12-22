@@ -9,7 +9,7 @@
   "scripts": {
     "chat": "node src/cli/chat.ts",
     "try": "node src/cli/try.ts",
-    "test": "node --test --test-concurrency=4 \"tests/**/*.test.ts\"",
+    "test": "node --test --test-force-exit --test-timeout=20000 --test-concurrency=4 \"tests/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

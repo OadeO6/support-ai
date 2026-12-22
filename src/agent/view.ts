@@ -1,0 +1,76 @@
+// Turns stored records into the short text the AI reads.
+import type { Issue, LogEntry } from '../board/index.ts';
+import type { Contact, Message } from '../interfaces/index.ts';
+import type { MemoryItem } from '../knowledge/index.ts';
+import type { People } from '../projects/index.ts';
+import { shortTime } from '../shared/time.ts';
+
+/** Everything typed by people passes through here, so nobody can fake a line, a tag or someone's name. */
+export const plain = (text: string, max = 4000) => {
+  const flat = text.replace(/</g, '‹').replace(/>/g, '›').replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ⏎ ').trim();
+  return flat.length > max ? `${flat.slice(0, max)}… [cut, ${flat.length} characters]` : flat;
+};
+const plainName = (name: string) => name.replace(/[()[\]<>@#:|\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Unknown';
+
+export const who = (contact: Contact) =>
+  contact.person ? `${plainName(contact.name)} (${contact.person.id}${contact.person.team ? ', team' : ''})` : `${plainName(contact.name)} (${contact.id})`;
+
+/** Shows '@c17' as '@Ada (c17)'. */
+const withNames = (text: string, contact: (id: string) => Contact | undefined) =>
+  text.replace(/@(c[1-9]\d*)\b/g, (token, id: string) => { const c = contact(id); return c ? `@${who(c)}` : token; });
+
+export type Looks = { timeZone: string; contact: (id: string) => Contact | undefined; issuesOf: (messageId: string) => number[] };
+
+export function messageLine(message: Message, look: Looks): string {
+  const issues = look.issuesOf(message.id).map((n) => ` #${n}`).join('');
+  const parts = [
+    `[${message.id}${issues} ${shortTime(message.at, look.timeZone)}]`,
+    message.from ? who(message.from) : 'You',
+    ...(message.replyTo ? [`replying to ${message.replyTo}`] : []),
+  ];
+  const extra = [
+    ...(message.voice ? ['[voice note, which you can\'t hear]'] : []),
+    ...message.files.map((f) => `[file ${f.id}: ${plain(f.name, 80)}]`),
+    ...message.reactions.map((r) => `[${r.by ? who(r.by) : 'you'} reacted ${plain(r.emoji, 8)}]`),
+    ...(message.edited ? ['[edited]'] : []),
+  ].join(' ');
+  const body = message.deleted ? '[deleted]' : plain(withNames(message.text, look.contact));
+  return `${parts.join(' ')}: ${[body, extra].filter(Boolean).join(' ')}`;
+}
+
+const personName = (people: People, id: string) => { const p = people.get(id); return p ? `${plainName(p.name)} (${p.id})` : id; };
+
+export function issueLine(issue: Issue, people: People): string {
+  return [
+    `#${issue.number}`, `${plain(issue.type, 60)}: ${plain(issue.title, 120)}`,
+    issue.status === 'closed' ? `closed as ${issue.closeReason}${issue.duplicateOf ? ` of #${issue.duplicateOf}` : ''}` : issue.status,
+    `from ${plainName(issue.submitter.name)}${issue.submitter.id ? ` (${issue.submitter.id})` : ''}`,
+    issue.assignee ? `with ${personName(people, issue.assignee)}` : 'nobody assigned',
+    ...(issue.helpers.length ? [`helped by ${issue.helpers.map((h) => personName(people, h)).join(', ')}`] : []),
+    ...(issue.waitingFor ? [`waiting for: ${plain(issue.waitingFor, 200)}`] : []),
+    ...(issue.approval !== 'none' ? [`approval ${issue.approval}`] : []),
+    ...(issue.urgent ? ['urgent'] : []),
+  ].join(' | ');
+}
+
+/** The issue with its full memory. Facts the board and log already hold are filled in here, never remembered by the AI. */
+export function issueView(input: { issue: Issue; memory: MemoryItem[]; log: LogEntry[]; notes: { by: string; text: string }[]; files: { id: string; name: string }[]; referredBy: number[]; people: People; timeZone: string }): string {
+  const { issue, memory, log, people, timeZone } = input;
+  const lines = [issueLine(issue, people)];
+  if (issue.affected.length) lines.push(`affected: ${issue.affected.map((a) => `${plainName(a.name)}${a.sorted ? ' ✓' : ''}`).join(', ')}`);
+  for (const item of memory) {
+    const marks = [item.source, ...(item.claim ? ['claim'] : []), ...(item.team ? ['team only'] : [])].join(', ');
+    lines.push(`${item.id} ${item.kind}${item.key ? ` ${plain(item.key, 60)}` : ''}: ${plain(item.text, 400)} [${marks}]`);
+  }
+  const said = new Map<string, { count: number; last: string; at: string }>();
+  for (const entry of log) {
+    if (entry.action !== 'said') continue;
+    const { purpose, message } = entry.after as { purpose: string; message: string };
+    said.set(purpose, { count: (said.get(purpose)?.count ?? 0) + 1, last: message, at: entry.at });
+  }
+  if (said.size) lines.push(`you said: ${[...said].map(([purpose, s]) => `${purpose} ×${s.count}, last ${s.last} at ${shortTime(s.at, timeZone)}`).join(' | ')}`);
+  for (const note of input.notes) lines.push(`team note by ${personName(people, note.by)}: ${plain(note.text, 400)} [team only]`);
+  if (input.files.length) lines.push(`files: ${input.files.map((f) => `${f.id} ${plain(f.name, 80)}`).join(', ')}`);
+  if (input.referredBy.length) lines.push(`referred to by: ${input.referredBy.map((n) => `#${n}`).join(', ')}`);
+  return lines.join('\n  ');
+}
