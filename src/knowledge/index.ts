@@ -17,7 +17,7 @@ export const knowledgeSchema: ModuleSchema = {
     CREATE TABLE memory_items (
       row INTEGER PRIMARY KEY, project TEXT NOT NULL, place TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, key TEXT,
       text TEXT NOT NULL, source TEXT NOT NULL, claim INTEGER NOT NULL, team INTEGER NOT NULL, until TEXT, state TEXT NOT NULL,
-      replacedBy TEXT, replaces TEXT NOT NULL, change TEXT NOT NULL, at TEXT NOT NULL, seenAt TEXT NOT NULL
+      replacedBy TEXT, endedBy TEXT, replaces TEXT NOT NULL, change TEXT NOT NULL, at TEXT NOT NULL, seenAt TEXT NOT NULL
     );
     CREATE INDEX memory_place ON memory_items (project, place, state);
     CREATE INDEX memory_id ON memory_items (project, id);
@@ -117,7 +117,17 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
       throw new Refused(`This memory is full, by ${over} characters. In the same step, close what no longer matters or merge items into shorter ones. It holds:\n${counted.map((row) => `${row.id} ${row.kind}: ${row.text}`).join('\n')}`);
     }
   };
-  const end = (row: any, state: 'closed' | 'replaced', by: string | null) => db.prepare('UPDATE memory_items SET state = ?, replacedBy = ? WHERE row = ?').run(state, by, row.row);
+  const end = (row: any, state: 'closed' | 'replaced', by: string | null, change: Change) =>
+    db.prepare('UPDATE memory_items SET state = ?, replacedBy = ?, endedBy = ? WHERE row = ?').run(state, by, change.source ?? null, row.row);
+  /** Old messages stay searchable, so without this the bot could learn again what it was told to forget. */
+  const checkNewest = (place: Place, item: NewItem, key: string | null, change: Change) => {
+    const said = (source: string | null | undefined) => (/^m\d+/.test(source ?? '') ? Number.parseInt(source!.slice(1), 10) : undefined);
+    const now = said(change.source);
+    if (levelOf(place) === 'issue' || now === undefined) return;
+    const ended = db.prepare("SELECT * FROM memory_items WHERE project = ? AND place = ? AND kind = ? AND state IN ('closed', 'replaced') AND endedBy IS NOT NULL ORDER BY row DESC").all(project, place, item.kind) as any[];
+    const newer = ended.find((row) => (said(row.endedBy) ?? 0) > now && (said(row.source) === now || (key !== null && row.key === key)));
+    if (newer) throw new Refused(`${change.source} was overtaken by ${newer.endedBy}, where "${newer.text}" was ${newer.state === 'closed' ? 'dropped' : 'changed'}. The newest word wins, so leave it as it is now.`);
+  };
 
   const self: Knowledge = {
     read,
@@ -159,11 +169,12 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
           const row = active.get(id) ?? (waiting?.place === place && waiting.state === 'proposed' ? waiting : undefined);
           if (!row) throw new Refused(`There is no active item ${id} in this memory.`);
           checkSource(place, row, change, observed);
-          end(row, 'closed', null); active.delete(id); closed.push(row);
+          end(row, 'closed', null, change); active.delete(id); closed.push(row);
         }
         const added = add.map((item) => {
           const key = checkItem(place, item);
           checkSource(place, item, change, observed);
+          checkNewest(place, item, key, change);
           const same = [...active.values()].find((row) => row.kind === item.kind && row.key === key && row.text.toLowerCase() === item.text.trim().toLowerCase());
           if (same) { db.prepare('UPDATE memory_items SET seenAt = ? WHERE row = ?').run(now(), same.row); return same; }
           const id = nextId(place);
@@ -171,7 +182,7 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
             for (const row of [...active.values()]) {
               const replaces = SINGLE.includes(item.kind) ? row.kind === item.kind
                 : key !== null && row.key === key && (row.kind === item.kind || (item.kind === 'have' && row.kind === 'need')) && !(levelOf(place) === 'chat' && item.kind === 'person');
-              if (replaces) { end(row, 'replaced', id); active.delete(row.id); closed.push(row); }
+              if (replaces) { end(row, 'replaced', id, change); active.delete(row.id); closed.push(row); }
             }
           }
           const { lastInsertRowid } = db.prepare(`INSERT INTO memory_items (project, place, id, kind, key, text, source, claim, team, until, state, replaces, change, at, seenAt)
@@ -191,7 +202,7 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
       const row = rowById(id);
       if (row?.state !== 'proposed') throw new Refused(`${id} is not waiting for a yes.`);
       return db.transaction(() => {
-        end(row, 'closed', null);
+        end(row, 'closed', null, change);
         if (!yes) return { ...toItem(row), state: 'closed' as const };
         const old = (JSON.parse(row.replaces) as string[]).filter((other) => rowById(other)?.state === 'active');
         const { added } = self.remember(row.place, { close: old, add: [{ kind: row.kind, key: row.key, text: row.text, claim: row.claim === 1, team: row.team === 1, until: row.until }] }, change);
@@ -205,12 +216,13 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
       if (!row || (row.state !== 'replaced' && row.state !== 'closed')) throw new Refused(`${id} can't be put back.`);
       return db.transaction(() => {
         const newer = row.replacedBy && rowById(row.replacedBy);
-        if (newer?.state === 'active') end(newer, 'closed', null);
-        db.prepare("UPDATE memory_items SET state = 'active', replacedBy = NULL, seenAt = ? WHERE row = ?").run(now(), row.row);
+        if (newer?.state === 'active') end(newer, 'closed', null, change);
+        db.prepare("UPDATE memory_items SET state = 'active', replacedBy = NULL, endedBy = NULL, seenAt = ? WHERE row = ?").run(now(), row.row);
         checkRoom(row.place);
         return toItem(rowById(id));
       }).immediate();
     },
+    dropped: (place) => (db.prepare("SELECT * FROM memory_items WHERE project = ? AND place = ? AND state = 'closed' AND replacedBy IS NULL AND until IS NULL AND endedBy IS NOT NULL ORDER BY row DESC LIMIT 5").all(project, place) as any[]).map(toItem),
     history(id) {
       const older: MemoryItem[] = [];
       for (let row = db.prepare('SELECT * FROM memory_items WHERE project = ? AND replacedBy = ? ORDER BY row DESC').get(project, id) as any; row && older.length < 20;

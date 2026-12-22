@@ -194,3 +194,26 @@ test('references work both ways, and search never crosses projects', () => {
   assert.deepEqual(other.searchItems('payer'), []);
   assert.equal(other.item('k1'), undefined);
 });
+
+test('the newest word wins: what was dropped or changed cannot come back from an older message', () => {
+  const { k } = setup();
+  const place = 'playbook:missing_camp_id' as const;
+  const dob = { kind: 'ask' as const, key: 'dob', text: 'Date of birth' };
+  k.remember(place, { add: [{ kind: 'when', text: 'No camp ID' }, dob] }, from('m1', 'p2'));
+  k.remember(place, { close: ['k2'] }, from('m3', 'p1'));
+  assert.throws(() => k.remember(place, { add: [dob] }, from('m1', 'p2')), /overtaken by m3.*dropped/);
+  assert.throws(() => k.remember(place, { add: [{ ...dob, key: 'birthday', text: 'Their birthday' }] }, from('m1', 'p2')), /overtaken/);
+  assert.throws(() => k.remember(place, { add: [dob] }, from('m2', 'p2')), /overtaken/);
+  assert.deepEqual(k.dropped(place).map((i) => i.text), ['Date of birth']);
+  // Someone may still change their mind later, and other things from the same old message are fine.
+  k.remember(place, { add: [{ kind: 'handler', text: 'Tunde' }] }, from('m1', 'p2'));
+  k.remember(place, { add: [dob] }, from('m9', 'p2'));
+  assert.ok(k.items(place).some((i) => i.key === 'dob'));
+
+  k.remember('project', { add: [{ kind: 'rule', key: 'sign', text: 'Sign as Desk' }] }, from('m10', 'p2'));
+  k.remember('project', { add: [{ kind: 'rule', key: 'sign', text: 'Do not sign' }] }, from('m12', 'p2'));
+  assert.throws(() => k.remember('project', { add: [{ kind: 'rule', key: 'sign', text: 'Sign as Desk' }] }, from('m10', 'p2')), /overtaken by m12.*changed/);
+  // Making the wording clearer from the same message is not going back.
+  k.remember('project', { add: [{ kind: 'rule', key: 'sign', text: 'Never sign messages' }] }, from('m12', 'p2'));
+  assert.deepEqual(k.items('project').map((i) => i.text), ['Never sign messages']);
+});

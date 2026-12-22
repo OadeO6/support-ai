@@ -7,13 +7,14 @@ import { loadModels } from './config.ts';
 const HELP = `
 You are writing in a pretend camp project. Nothing here reaches real people.
 
-  ada: I paid but no camp ID     write as Ada. Also: bola, chief, tunde (team), lead (group lead)
+  ada: I paid but no camp ID     write as Ada. Also: bola, grace, chief, tunde (team), lead (group lead), sam (admin)
   hello??                        write again as the same person
-  /team  /support                move to the team group or the support group
+  /team  /support  /lead-dm      move to the team group, the support group or the lead's private chat
   /reply 3 @Tunde                reply to message 3. Tag people with @Name
   /react 3 👍                    react to message 3
   /wait 1                        let 1 minute pass, or /wait 2h
   /board                         show the issues
+  /memory                        show what it has learned
   /why                           show what the bot did last, and why
   /help   /quit`;
 
@@ -21,7 +22,7 @@ const { models, order, perMinute: _ } = await loadModels();
 const world = await openWorld(models, order);
 const terminal = createInterface({ input: process.stdin, output: process.stdout });
 let who: Actor = 'ada';
-let where: 'support' | 'team' = 'support';
+let where: 'support' | 'team' | 'lead-dm' = 'support';
 const messages: string[] = [];
 let shown = 0;
 const person = (id: string | null) => (id ? world.app.projects.people(world.project).get(id)?.name ?? id : 'nobody');
@@ -48,20 +49,22 @@ for (;;) {
   try {
     if (command === '/quit' || command === '/exit') break;
     else if (command === '/help') console.log(HELP);
-    else if (command === '/team' || command === '/support') where = command.slice(1) as typeof where;
+    else if (command === '/team' || command === '/support' || command === '/lead-dm') where = command.slice(1) as typeof where;
     else if (command === '/reply') await say(rest.join(' '), message(first));
     else if (command === '/react') await world.react(who, message(first), rest[0] ?? '👍');
     else if (command === '/wait') await world.wait(Number.parseFloat(first ?? '1') * (first?.endsWith('h') ? 60 : 1));
     else if (command === '/board') {
       for (const i of world.issues()) console.log(`  #${i.number} ${i.title} | ${i.status} | ${i.submitter.name} | with ${person(i.assignee)}${i.waitingFor ? ` | waiting for ${i.waitingFor}` : ''}${i.approval === 'none' ? '' : ` | approval ${i.approval}`}`);
       if (world.issues().length === 0) console.log('  No issues yet.');
+    } else if (command === '/memory') {
+      console.log(world.memory().join('\n') || '  Nothing learned yet.');
     } else if (command === '/why') {
       const run = world.runs().at(-1);
       for (const s of run?.steps ?? []) console.log(`  ${s.tool} ${JSON.stringify(s.args)}${s.refused ? `\n    refused: ${s.result}` : ''}`);
       console.log(`  Note: ${run?.note ?? 'it has done nothing yet'}`);
     } else if (command!.startsWith('/')) console.log('Unknown command. Type /help');
     else {
-      const named = line.match(/^(ada|bola|chief|tunde|lead):\s*(.+)$/i);
+      const named = line.match(/^(ada|bola|grace|chief|tunde|lead|sam):\s*(.+)$/i);
       if (named) who = named[1]!.toLowerCase() as Actor;
       await say(named ? named[2]! : line);
     }

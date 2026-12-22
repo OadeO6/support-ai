@@ -1,8 +1,12 @@
-import type { TranscriptContext } from '@earendil-works/pi-ai';
+import { createModels, fauxProvider, type TranscriptContext } from '@earendil-works/pi-ai';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { NewItem } from '../../src/knowledge/index.ts';
-import { ada, bola, lead, tunde } from '../helpers.ts';
+import { openApp } from '../../src/app.ts';
+import { ada, bola, fakeChat, lead, tunde } from '../helpers.ts';
 import { done, everything, fail, lastResult, newest, setup, use } from './setup.ts';
 
 const BOOK = 'playbook:missing_camp_id' as const;
@@ -374,4 +378,42 @@ test('nobody becomes the usual handler after one case, and small clarifications 
   assert.ok(t.knowledge.items(BOOK).some((i) => /costs a day/.test(i.text)));
   assert.equal(t.inTeam().length, told + 1, 'a step made clearer is not news');
   await t.app.close();
+});
+
+test('hearing the same thing again is not news', async () => {
+  const t = await setup();
+  const same = () => learn('m1', [{ kind: 'ask', key: 'payment_ref', text: 'Payment reference' }]);
+  let result = '';
+  t.script(same(), same(), (c) => { result = lastResult(c); return done(); });
+  await t.chat.say(lead.address, lead, 'ask for the payment reference');
+  await t.settle();
+  assert.match(result, /you already knew/);
+  assert.equal(t.inTeam().length, 1);
+  await t.app.close();
+});
+
+test('what it learned, and a look-back that was still waiting, survive a restart', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'support-learn-'));
+  const t = await setup({}, folder);
+  t.script(report('m1'), learn('m1', [{ kind: 'ask', text: 'x' }]), done());
+  await t.chat.say('g-support', ada, 'I paid but no camp ID');
+  await t.settle();
+  t.script(learn('m2', [{ kind: 'ask', key: 'payment_ref', text: 'Payment reference' }]), use('update_issue', { issue: 1, source: 'm2', because: 'request', status: 'resolved' }), done());
+  await t.chat.say('g-support', tunde, 'done. always ask for the reference');
+  await t.settle();
+  await t.app.close();
+
+  const provider = fauxProvider({ provider: 'main', api: 'main' });
+  const models = createModels(); models.setProvider(provider.provider);
+  const app = openApp({ dataFolder: folder, models, modelOrder: [`main/${provider.getModel().id}`], clock: { now: () => new Date('2026-12-22T10:00:00Z') }, engine: { settleMs: 5 } });
+  await app.interfaces.addAdapter(fakeChat().adapter);
+  let seen = '';
+  provider.setResponses([(c) => { seen = everything(c); return done(); }]);
+  app.engine.start();
+  const settle = async () => { do await new Promise((r) => setTimeout(r, 15)); while (app.engine.busy()); };
+  await settle(); app.engine.tick(); await settle();
+  assert.match(seen, /looking back over your team/);
+  assert.match(seen, /ask payment_ref: Payment reference/);
+  await app.close();
+  rmSync(folder, { recursive: true });
 });

@@ -74,6 +74,7 @@ export interface Knowledge {
    * Adds and closes single items in one step; a memory is never rewritten as a whole. An item with the same kind and key
    * replaces the older one, and in an issue `have` closes the matching `need`.
    * Refused when the memory would be too full, when it is locked, or when the source can't teach this.
+   * The newest word wins: something that was dropped or changed can't come back from a message older than that.
    * `observed` means the source is a finished issue the bot looked back on, not something a person said.
    */
   remember(place: Place, items: { add?: NewItem[]; close?: string[] }, change: Change, how?: { proposed?: boolean; observed?: boolean; /** With `proposed`: items to close once it is agreed. */ replaces?: string[] }): { added: MemoryItem[]; closed: MemoryItem[] };
@@ -83,6 +84,8 @@ export interface Knowledge {
   confirm(id: string, yes: boolean, change: Change): MemoryItem;
   /** Puts back what an item replaced or closed. Team only. */
   restore(id: string, change: Change): MemoryItem;
+  /** What the team had dropped from a place, newest first, so it isn't learned again from an old message. */
+  dropped(place: Place): MemoryItem[];
   /** What an item replaced, newest first. */
   history(id: string): MemoryItem[];
 

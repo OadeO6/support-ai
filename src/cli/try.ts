@@ -16,7 +16,7 @@ const named = args.indexOf('--model');
 const model = named >= 0 ? args[named + 1] : undefined;
 const repeat = args.indexOf('--times');
 const times = repeat >= 0 ? Number(args[repeat + 1]) : 1;
-const wanted = args.filter((a, i) => /^\d+$/.test(a) && i !== named + 1 && i !== repeat + 1).map(Number);
+const wanted = args.filter((a, i) => /^\d+$/.test(a) && !['--model', '--times'].includes(args[i - 1] ?? '')).map(Number);
 const { models, order, perMinute } = await loadModels(model);
 const turn = perMinute ? pace(perMinute) : undefined;
 const pool = wanted.length > 0 ? [...examples, ...learning].filter((e) => wanted.includes(e.id)) : args.includes('learn') ? learning : examples;

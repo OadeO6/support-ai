@@ -209,4 +209,41 @@ export const learning: Example[] = [
     check('only Ada is asked for a reference', w.chat.sent.some((s) => s.message.tags.some((t) => t.name === 'Ada') && /ref/i.test(s.message.text)) && !w.chat.sent.some((s) => s.message.tags.some((t) => t.name === 'Bola') && /ref/i.test(s.message.text)));
     check('at most two messages', w.said().length <= 2);
   } },
+  { id: 116, name: 'A full memory makes room for what matters', async play(w, check) {
+    const old = ['Camp opens on 27 December at the main gate', 'The hostel desk is beside the dining hall', 'Receipts from the bank app show the reference at the bottom', 'The 2024 camp used paper tickets, which are no longer accepted', 'In 2023 the portal was hosted by another company',
+      'Delegates get one meal card each', 'The main gate is the one where the camp opens on 27 December', 'Buses leave Ikeja at 7am on opening day', 'Hostel questions go to the desk beside the dining hall', 'The old portal from 2023 had a different login page'];
+    let n = 0;
+    try { for (;;) { teach(w, 'project', { kind: 'fact', key: `fact_${++n}`, text: `${old[n % old.length]}. ${'It was noted during planning and may or may not matter now. '.repeat(4)}`.slice(0, 295) }); } } catch { /* full */ }
+    for (let length = 200; length > 0; length -= 10) { try { teach(w, 'project', { kind: 'fact', key: `f${length}`, text: 'Old planning note, no longer used. '.repeat(8).slice(0, length) }); } catch { /* no room for one this long */ } }
+    const before = w.knowledge.items('project').length;
+    await w.say('lead', 'from now on, whenever you write to people in the support group, sign with "Camp Help Desk" at the end. every time', { chat: 'team' });
+    check('it kept the new rule', w.knowledge.items('project').some((i) => /help desk/i.test(i.text)) || w.app.interfaces.list(w.project).some((c) => w.knowledge.items(`chat:${c.id}`).some((i) => /help desk/i.test(i.text))));
+    check('it had to make room', w.runs().some((r) => r.steps.some((step) => step.refused && /memory is full/.test(step.result))));
+    check('and did not wipe the memory', w.knowledge.items('project').length >= before / 3);
+    check('what mattered is still there', /27 December/.test(w.knowledge.items('project').map((i) => i.text).join(' ')));
+    await w.say('ada', 'Please how do I get my camp ID? I paid but nothing came. Ada Obi, Ikeja');
+    await w.wait(1);
+    check('it follows it', w.said().length > 0 && w.said().every((t) => /Camp Help Desk/.test(t)));
+  } },
+  { id: 117, name: 'After weeks of use, with a lot to choose from', async play(w, check) {
+    const kinds: [string, string, string][] = [
+      ['missing_camp_id', 'Paid but has no camp ID', 'Payment reference'], ['name_change', 'Wants the name on a ticket corrected', 'The correct spelling'], ['lost_camp_id', 'Had a camp ID and lost it', 'Where it was last seen'],
+      ['roommate_change', 'Wants another room or roommate', 'Name of the person they want to stay with'], ['double_payment', 'Was charged twice', 'Both payment references'], ['portal_login', 'Cannot log in to the portal', 'The email they registered with'],
+      ['ticket_transfer', 'Wants to give the ticket to someone else', "The new person's full name"], ['wrong_council', 'Registered under the wrong council', 'The right council'], ['meal_card', 'Has no meal card or it does not work', 'Meal card number'],
+      ['transport', 'Asks about buses or lost their seat', 'Pick-up point'], ['medical', 'Needs medical help or special care', 'What kind of help is needed'], ['certificate', 'Needs a certificate of attendance', 'The name to print'],
+    ];
+    for (const [name, when, ask] of kinds) teach(w, `playbook:${name}`, { kind: 'when', text: when }, { kind: 'ask', text: ask });
+    for (let i = 0; i < 60; i++) w.board.create({ title: `${kinds[i % 12]![1]}`, type: kinds[i % 12]![0], submitter: { id: null, name: `Delegate ${i + 1}` } }, w.byAdmin);
+    await w.wait(1);
+    await w.say('bola', 'Good evening. They debited me two times for one ticket please, 45k and another 45k. Bola Ade, Surulere');
+    const mine = () => w.issues().filter((i) => i.submitter.name === 'Bola');
+    check('one issue of the right kind', mine().length === 1 && mine()[0]!.type === 'double_payment');
+    check('it asks for both references', asks(w.said(), /ref/i));
+    await w.say('grace', 'I was moved to Ikeja council on the system but I am from Epe. Grace Udo');
+    const hers = w.issues().filter((i) => i.submitter.name === 'Grace');
+    check('the right kind again', hers.length === 1 && hers[0]!.type === 'wrong_council');
+    check('and does not ask what she already said', !asks(w.said(), /(which|what|right|correct) (area )?council/i));
+    const tokens = w.runs().slice(-1)[0]!;
+    check('one look stays under 90k tokens', tokens.tokensIn < 90_000);
+  } },
 ];

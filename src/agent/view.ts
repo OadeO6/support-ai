@@ -2,7 +2,7 @@
 import type { Issue, LogEntry } from '../board/index.ts';
 import type { Contact, Message } from '../interfaces/index.ts';
 import type { Pdf } from '../media/index.ts';
-import type { Knowledge, MemoryItem } from '../knowledge/index.ts';
+import type { Knowledge, MemoryItem, Place } from '../knowledge/index.ts';
 import type { People } from '../projects/index.ts';
 import { shortTime } from '../shared/time.ts';
 
@@ -78,6 +78,12 @@ export function itemLine(item: MemoryItem, timeZone: string): string {
   return `${item.id} ${item.kind}${item.key ? ` ${plain(item.key, 60)}` : ''}: ${plain(item.text, 400)} [${marks.join(', ')}]`;
 }
 
+/** What the team had it drop, so it doesn't learn it again. */
+export const droppedLine = (knowledge: Knowledge, place: Place) => {
+  const gone = knowledge.dropped(place);
+  return gone.length ? [`Dropped before, so don't bring back: ${gone.map((i) => `"${plain(i.text, 120)}"`).join(', ')}`] : [];
+};
+
 /** What people wrote for this kind of issue comes first, because it wins over what the bot learned. */
 export function playbookText(name: string, knowledge: Knowledge, timeZone: string): string {
   const written = knowledge.read(`playbooks/${name}/SKILL.md`);
@@ -88,6 +94,7 @@ export function playbookText(name: string, knowledge: Knowledge, timeZone: strin
     `Playbook ${name}${knowledge.locked(`playbook:${name}`) ? ' (locked by the admin)' : ''}`,
     ...(written ? [`Written by the admin. This wins over what you learned:\n${written.trim()}`] : []),
     ...(steps.length ? [`${written ? 'What you learned:\n' : ''}${steps.join('\n')}`] : []),
+    ...droppedLine(knowledge, `playbook:${name}`),
   ].join('\n');
 }
 

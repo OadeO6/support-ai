@@ -12,7 +12,7 @@ import { think } from './loop.ts';
 import { systemPrompt } from './prompt.ts';
 import type { Session, Store } from './store.ts';
 import { buildTools, confirmers, issueText, type RunContext } from './tools.ts';
-import { issueLine, itemLine, messageLine, pdfText, plain, playbookText, who, type Looks } from './view.ts';
+import { droppedLine, issueLine, itemLine, messageLine, pdfText, plain, playbookText, who, type Looks } from './view.ts';
 
 /** Something other than a new message that the bot should look at. */
 type Trigger = { source: string; line: string; issues: number[]; messages: string[]; wakeUp?: WakeUp };
@@ -389,7 +389,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const block = (tag: string, lines: string[]) => (lines.length ? `<${tag}>\n${lines.join('\n')}\n</${tag}>\n` : '');
     return {
       now: `Now: ${shortTime(clock.now(), look.timeZone)}\n`
-        + block('project_memory', knowledge.items('project').map((i) => itemLine(i, timeZone)))
+        + block('project_memory', [...knowledge.items('project').map((i) => itemLine(i, timeZone)), ...droppedLine(knowledge, 'project')])
         + block('this_chat_memory', here.filter((i) => i.kind !== 'person').map((i) => itemLine(i, timeZone)))
         + block('people_memory', known)
         + block('playbooks', books.map((b) => `${b.name}: ${plain(b.when, 200)}${types.includes(b.name) ? ' (shown below)' : ''}`))

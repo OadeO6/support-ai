@@ -299,7 +299,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       return args.type && args.type !== issue.type ? withPlaybook(args.type, args.issue) : issueText(run, args.issue);
     }),
     tool('update_memory', 'Add or close single items in an issue\'s memory. An item with the same key replaces the older one, and "have" closes the matching "need". Files in the source message are attached to the issue.', obj({
-      issue: issueNumber, source, add: opt(memoryItems), close: opt(arr(str(), { description: 'Item IDs that no longer matter, such as "i3"' })),
+      issue: issueNumber, source, because: opt(str()), add: opt(memoryItems), close: opt(arr(str(), { description: 'Item IDs that no longer matter, such as "i3"' })),
     }), (args) => {
       const change = changeFrom(args.source);
       if (!board.get(args.issue)) throw new Refused(`There is no issue #${args.issue}.`);
@@ -401,9 +401,13 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       if (risky.length > 0 && !args.tell?.trim()) throw new Refused('This needs someone\'s yes, so add "tell": one short sentence saying what you would do from now on.');
       const how = { observed: change.source?.startsWith('#') ?? false };
       // What a risky item would replace stays in effect until it is agreed.
-      const { added, closed } = risky.length === add.length && risky.length > 0 ? { added: [], closed: [] } : knowledge.remember(place, { add: safe, close: risky.length > 0 ? [] : args.close ?? [] }, change, how);
+      const before = new Set(knowledge.items(place).map((item) => item.id));
+      const saved = risky.length === add.length && risky.length > 0 ? { added: [], closed: [] } : knowledge.remember(place, { add: safe, close: risky.length > 0 ? [] : args.close ?? [] }, change, how);
+      const { closed } = saved;
+      const added = saved.added.filter((item) => !before.has(item.id));
+      const known = saved.added.filter((item) => before.has(item.id));
       const waiting = risky.length === 0 ? [] : knowledge.remember(place, { add: risky }, change, { ...how, proposed: true, replaces: args.close ?? [] }).added;
-      const done = [added.length ? `Saved ${added.map((i) => i.id).join(', ')}` : '', closed.length ? `closed ${closed.map((i) => i.id).join(', ')}` : ''].filter(Boolean);
+      const done = [added.length ? `Saved ${added.map((i) => i.id).join(', ')}` : '', closed.length ? `closed ${closed.map((i) => i.id).join(', ')}` : '', known.length ? `you already knew ${known.map((i) => i.id).join(', ')}` : ''].filter(Boolean);
       if (waiting.length > 0) {
         run.toConfirm.push({ item: waiting[0]!.id, tell: args.tell!.trim(), by: change.onWordOf ?? null, source: change.source ?? '' });
         done.push(`${waiting.map((i) => i.id).join(', ')} is NOT in effect: it needs a yes from ${confirmers(people, knowledge).map((p) => p.name).join(' or ')}. They are being asked automatically, so don't ask them yourself`);
