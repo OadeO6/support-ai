@@ -38,7 +38,7 @@ test('whoever creates a project is its admin and first person', async () => {
 
 test('a project cannot be published without an interface', async () => {
   const none = await setup(false);
-  assert.throws(() => none.projects.setState(none.project.id, 'published'), /at least one interface/);
+  assert.throws(() => none.projects.setState(none.project.id, 'published'), /at least one chat/);
   const some = await setup(true);
   assert.equal(some.projects.setState(some.project.id, 'published').state, 'published');
 });

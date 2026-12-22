@@ -8,7 +8,8 @@ Updated 2026-12-22. Read this first if you are picking the project up in a new s
 - **Built and tested with a pretend AI:** issue board, accounts and projects, people, interfaces, knowledge and issue memory, wake-ups, PDFs and images, and the [engine](architecture/engine.md). Run `npm test`.
 - **Tried with a real AI**, `openai-codex/gpt-6.2-sol`, on 2026-12-22. The 15 camp examples passed 40 of 40 checks in three rounds. The learning stories passed 64 of 64, 63 of 64 and then 74 of 74, after the one failure was fixed and stories were added. `./support try` and `./support try learn` repeat this, and `./support practice` lets you play people in a made-up camp. AI accounts are connected with [`./support login`](providers/connecting.md).
 - **Memory and learning** are built as designed. See [engine](architecture/engine.md#learning-as-built).
-- **The owner's chat:** `./support chat` talks to the real system as its owner. It is not a simulation. See [engine](architecture/engine.md#the-owners-chat).
+- **The terminal:** every project has one, where its admin talks to the real bot with `./support chat`. It is not a simulation. See [engine](architecture/engine.md#the-terminal).
+- **To repeat:** `./support try`, `try learn` and `try owner`, once the ChatGPT allowance is back. It ran out while checking the terminal, which every chat's instructions now mention.
 - **Not built:** simulator, dashboard, inspector, WhatsApp connection, learning from an exported chat or document, general skills shared between projects.
 - **Set up:** Node 24 in `.tools/node`, for this project only (put it first in `PATH`). Git is local to this server, with no remote.
 

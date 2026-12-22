@@ -2,7 +2,6 @@ import type { Models } from '@earendil-works/pi-ai';
 import { readdirSync, readFileSync } from 'node:fs';
 import { openApp } from '../../src/app.ts';
 import type { Change } from '../../src/shared/change.ts';
-import { OWNER, terminalChat } from '../../src/interfaces/terminal.ts';
 import { fakeChat } from '../helpers.ts';
 
 export const cast = {
@@ -69,21 +68,14 @@ export async function openWorld(models: Models, modelOrder: string[], aiTurn?: (
   };
   const messages: string[] = [];
   const answers: string[] = [];
-  const terminal = terminalChat((text) => { answers.push(text); story.push(`  owner   BOT: ${text}`); });
-  let connected = false;
+  app.terminal.watch(project, (text) => { answers.push(text); story.push(`  owner   BOT: ${text}`); });
 
   return {
     /** The owner asks from the terminal, as with ./support chat. Returns what they were answered. */
     async ask(text: string) {
-      if (!connected) {
-        connected = true;
-        await app.interfaces.addAdapter(terminal.adapter);
-        people.link(admin.id, { platform: 'terminal', address: OWNER });
-        app.interfaces.register({ project, adapter: 'terminal', kind: 'direct', chat: OWNER, name: 'Admin chat' });
-      }
       story.push(`  owner   Sam: ${text}`);
       const before = answers.length;
-      await terminal.say('Sam', text);
+      await app.terminal.say(project, 'Sam', text);
       await settle();
       return answers.slice(before).join('\n');
     },

@@ -70,19 +70,19 @@ The points above come first, then the project's guardrails, this chat's rules, t
 
 const section = (tag: string, content: string | undefined, note = '') => (content?.trim() ? `\n\n<${tag}${note}>\n${content.trim()}\n</${tag}>` : '');
 
-export function systemPrompt(input: { project: Project; chat: Interface; chats: Interface[]; people: People; knowledge: Knowledge }): string {
+export function systemPrompt(input: { project: Project; chat: Interface; chats: (Interface & { silent?: boolean })[]; people: People; knowledge: Knowledge }): string {
   const { project, chat, chats, people, knowledge } = input;
   const here = `interfaces/${chat.slug}`;
   const reference = knowledge.docs().filter((d) => d.path.startsWith('reference/'));
   return BASE.replace('{botName}', project.botName)
     + section('project_brief', knowledge.read('brief.md'))
     + section('project_guardrails', knowledge.read('guardrails.md'))
-    + section('this_chat', `You are in "${chat.name}" (${chat.slug}), ${chat.kind === 'group' ? 'a group' : `a private chat with ${personIn(chat, people)?.name ?? 'one person'}`}.\n\n${knowledge.read(`${here}/brief.md`) ?? ''}`)
+    + section('this_chat', `You are in "${chat.name}" (${chat.slug}), ${chat.kind === 'group' ? 'a group' : `a private chat with ${personIn(chat, people)?.name ?? 'one person'}${chat.builtIn ? ', the project\'s admin' : ''}`}.${project.state === 'published' ? '' : ` The project is ${project.state === 'paused' ? 'paused' : 'a draft'}, so you work only here until the admin publishes it.`}\n\n${knowledge.read(`${here}/brief.md`) ?? ''}`)
     + section('this_chat_rules', knowledge.read(`${here}/rules.md`))
     + section('project_rules', knowledge.read('rules.md'))
     + section('timings', [knowledge.read(`${here}/timings.md`), knowledge.read('timings.md')].filter(Boolean).join('\n'))
     + section('examples', knowledge.read(`${here}/examples.md`))
     + section('reference', reference.map((d) => `- ${d.path}`).join('\n'))
     + section('people', people.list().map((p) => `- ${p.name} (${p.id}${p.team ? ', team' : ''}${p.admin ? ', admin' : ''})${p.about ? `: ${p.about}` : ''}`).join('\n'))
-    + section('chats', chats.map((c) => `- ${c.slug}: "${c.name}", ${c.kind}${c.id === chat.id ? ', you are here' : ''}`).join('\n'), ' note="The only places you can write"');
+    + section('chats', chats.map((c) => `- ${c.slug}: "${c.name}", ${c.kind}${c.id === chat.id ? ', you are here' : c.silent ? ', closed until the project is published' : c.builtIn ? ". The admin's own line, seen only when they open it. Use it only when no other chat can reach them" : ''}`).join('\n'), ' note="The only places you can write"');
 }

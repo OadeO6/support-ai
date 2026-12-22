@@ -13,15 +13,16 @@ The application holds projects. A project is a container for everything about on
 | Lessons, memory and history | General lessons on being a good assistant |
 
 - Learning happens mainly in a project, so the bot comes to understand that operation better.
-- A project must have at least one registered interface to be published. It can be on any supported chat app.
+- Every project comes with a [terminal](interfaces.md#the-terminal), where its admin talks to the bot. It can't be removed.
+- A project must also have at least one registered chat to be published. It can be on any supported chat app. The terminal alone is not enough.
 
 **Proposed**
 
 | State | Meaning |
 |---|---|
-| Draft | Being set up. The bot does not take part |
-| Published | Live. Needs at least one registered interface |
-| Paused | Everything is kept, but the bot is silent |
+| Draft | Being set up. The bot works only in the terminal |
+| Published | Live in every registered chat. Needs at least one besides the terminal |
+| Paused | Everything is kept. The bot works only in the terminal, and reads nothing elsewhere |
 | Archived | Finished, read-only |
 
 - Ask for an admin interface before going active too, because without one the bot has nobody to ask when unsure.

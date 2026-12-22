@@ -19,7 +19,7 @@ test('the bot is deaf and silent unless the project is published', async () => {
   projects.setState(project, 'paused');
   await chat.say('g-support', ada, 'hello');
   assert.equal(interfaces.history(project, support.id).length, 0);
-  await assert.rejects(interfaces.send(project, support.id, { text: 'hi' }), /not published/);
+  await assert.rejects(interfaces.send(project, support.id, { text: 'hi' }), /is paused, so nothing can be sent/);
   assert.equal(chat.sent.length, 0);
 });
 

@@ -17,7 +17,7 @@ Linking a number lets the bot recognise that person anywhere it sees them. It do
 1. **Someone creates an account**, with an email and password, and then **a project**. They become its admin and its first person automatically.
 2. **They link their own person to their WhatsApp number**, so the bot recognises them.
 3. **They register an interface**, such as their own private chat.
-4. **The project can now be published.** A project can't be published without at least one interface.
+4. **The project can now be published.** That needs at least one interface besides the [terminal](interfaces.md#the-terminal), which every project has from the start. Before publishing, the admin can already teach the bot and ask it questions there.
 5. **They add other people**, with a description, a number, whether they are a team member, and a link to a dashboard user if they have one.
 6. **They add more interfaces**, such as the support group. Each has its own [instructions](instructions/README.md): what it is, what should happen there and the rules.
 

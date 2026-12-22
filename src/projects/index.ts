@@ -84,8 +84,8 @@ export function openUsers(db: Db): Users {
   };
 }
 
-/** `hasInterface` is asked before publishing, so this module doesn't need to know how interfaces work. */
-export function openProjects(db: Db, { hasInterface }: { hasInterface: (projectId: string) => boolean }): Projects {
+/** `hasInterface` is asked before publishing, and `created` runs as part of making a project, so this module doesn't need to know how interfaces work. */
+export function openProjects(db: Db, { hasInterface, created }: { hasInterface: (projectId: string) => boolean; created?: (projectId: string) => void }): Projects {
   const all = "SELECT 'pr' || id AS id, name, botName, state, alertsTo, createdAt FROM projects";
   const get = (id: string) => db.prepare(`${all} WHERE id = ?`).get(idOf('pr', id)) as Project | undefined;
   const must = (id: string) => {
@@ -179,6 +179,7 @@ export function openProjects(db: Db, { hasInterface }: { hasInterface: (projectI
       const id = db.transaction(() => {
         const { lastInsertRowid } = db.prepare("INSERT INTO projects (name, botName, state, createdAt) VALUES (?, ?, 'draft', ?)").run(name.trim(), botName.trim(), now());
         db.prepare('INSERT INTO people (project, name, about, team, admin, userId) VALUES (?, ?, ?, 1, 1, ?)').run(lastInsertRowid, creator.name.trim(), creator.about, creator.id === undefined ? null : idOf('u', creator.id));
+        created?.(`pr${lastInsertRowid}`);
         return `pr${lastInsertRowid}`;
       }).immediate();
       return must(id);
@@ -199,7 +200,7 @@ export function openProjects(db: Db, { hasInterface }: { hasInterface: (projectI
     },
     setState(id, state) {
       must(id);
-      if (state === 'published' && !hasInterface(id)) throw new Refused('Register at least one interface before publishing.');
+      if (state === 'published' && !hasInterface(id)) throw new Refused('Register at least one chat before publishing. The terminal alone is not enough.');
       db.prepare('UPDATE projects SET state = ? WHERE id = ?').run(state, idOf('pr', id));
       return must(id);
     },

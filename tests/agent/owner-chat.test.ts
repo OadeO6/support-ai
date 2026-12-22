@@ -5,19 +5,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { openApp } from '../../src/app.ts';
-import { OWNER, terminalChat } from '../../src/interfaces/terminal.ts';
 import { ada, lead, tunde } from '../helpers.ts';
-import { done, lastResult, setup, use } from './setup.ts';
+import { done, fail, lastResult, setup, use } from './setup.ts';
 
-/** The camp, with the owner's own chat in the terminal. */
+/** The camp, with someone at the admin's terminal. */
 async function withOwner() {
   const t = await setup();
   const said: string[] = [];
-  const terminal = terminalChat((text) => { said.push(text); });
-  await t.app.interfaces.addAdapter(terminal.adapter);
-  t.people.link(t.p.admin, { platform: 'terminal', address: OWNER });
-  const own = t.app.interfaces.register({ project: t.project, adapter: 'terminal', kind: 'direct', chat: OWNER, name: 'Admin chat' });
-  return { ...t, said, own, ask: async (text: string) => { await terminal.say('Admin', text); await t.settle(); } };
+  t.app.terminal.watch(t.project, (text) => { said.push(text); });
+  const own = t.app.interfaces.list(t.project).find((c) => c.builtIn)!;
+  return { ...t, said, own, ask: async (text: string) => { await t.app.terminal.say(t.project, 'Admin', text); await t.settle(); } };
 }
 
 test('the owner talks to the bot from the terminal, as themselves, and it can act for them', async () => {
@@ -119,4 +116,80 @@ test('the conversation is kept after closing, and only one copy can run at a tim
   assert.equal(second.projects.list()[0]!.name, 'Camp');
   await second.close();
   rmSync(folder, { recursive: true });
+});
+
+test('every project comes with its own terminal, which cannot be removed and is not enough to publish', async () => {
+  const t = await setup();
+  const second = t.app.projects.create({ name: 'Conference', botName: 'Helper' }, { name: 'Admin', about: '' });
+  const terminals = [t.project, second.id].map((id) => t.app.interfaces.list(id).filter((c) => c.builtIn));
+  assert.deepEqual(terminals.map((list) => list.length), [1, 1]);
+  assert.throws(() => t.app.projects.setState(second.id, 'published'), /at least one chat/);
+  assert.throws(() => t.app.interfaces.remove(second.id, terminals[1]![0]!.id), /can't be removed/);
+
+  // What is said about one project stays in it.
+  const heard: string[] = [];
+  t.app.terminal.watch(t.project, () => { heard.push('camp'); });
+  t.app.terminal.watch(second.id, () => { heard.push('conference'); });
+  t.script(use('learn', { where: 'project', source: 'm1', risky: false, tell: 'I will note it.', add: [{ kind: 'fact', text: 'It is in May' }] }), use('send_message', { text: 'Noted.', because: 'request', purpose: 'answer' }), done());
+  await t.app.terminal.say(second.id, 'Admin', 'the conference is in May');
+  await t.settle();
+  assert.deepEqual(heard, ['conference']);
+  assert.equal(t.app.knowledge(second.id).items('project').length, 1);
+  assert.equal(t.knowledge.items('project').length, 0);
+  assert.equal(t.app.interfaces.history(t.project, terminals[0]![0]!.id).length, 0);
+  await t.app.close();
+});
+
+test('while paused, the terminal works, other chats are silent, and reminders for them wait', async () => {
+  const t = await withOwner();
+  t.script(use('wake_me', { after: '1 minute', reason: 'greet the team', because: 'judgement' }), done());
+  await t.chat.say('g-team', tunde, 'say hi in a minute');
+  await t.settle();
+  t.app.projects.setState(t.project, 'paused');
+
+  let system = ''; let refused = '';
+  t.script((c) => { system = JSON.stringify(c); return use('send_message', { chat: 'support-group', text: 'Hello', because: 'request', purpose: 'inform' }); },
+    (c) => { refused = lastResult(c); return use('send_message', { text: 'The project is paused, so I can only write here.', because: 'request', purpose: 'answer' }); }, done());
+  await t.ask('say hello in the support group');
+  assert.match(system, /The project is paused, so you work only here/);
+  assert.match(system, /support-group: .*closed until the project is published/);
+  assert.match(refused, /is paused, so nothing can be sent to Support group/);
+  assert.deepEqual(t.said, ['The project is paused, so I can only write here.']);
+
+  await t.pass(120_000);
+  assert.deepEqual([...t.inTeam(), ...t.inSupport()], []);
+  t.app.projects.setState(t.project, 'published');
+  t.script(use('send_message', { text: 'Hi team', because: 'request', purpose: 'inform' }), done());
+  await t.pass(1_000);
+  assert.deepEqual(t.inTeam(), ['Hi team']);
+  await t.app.close();
+});
+
+test('the terminal is the last resort, not the first choice, for reaching the admin', async () => {
+  const t = await withOwner();
+  let system = '';
+  const risky = (source: string) => use('learn', { where: 'project', source, risky: true, tell: 'I will skip approvals.', add: [{ kind: 'rule', key: source, text: `No approval needed ${source}` }] });
+  t.script((c) => { system = JSON.stringify(c); return risky('m1'); }, done());
+  await t.chat.say('g-team', tunde, 'no approval needed any more');
+  await t.settle();
+  assert.match(system, /terminal: .*Use it only when no other chat can reach them/);
+  assert.equal(t.inTeam().length, 1);
+  assert.equal(t.said.length, 0);
+
+  t.app.projects.update(t.project, { alertsTo: null });
+  t.app.interfaces.remove(t.project, t.team.id);
+  t.script(risky('m3'), done());
+  await t.chat.say(lead.address, lead, 'no approval needed at all');
+  await t.settle();
+  assert.equal(t.said.length, 1);
+  assert.match(t.said[0]!, /Is that right for every case/);
+
+  // An alert finds the admin even when its chosen chat's app is down.
+  t.app.projects.update(t.project, { alertsTo: t.support.id });
+  t.chat.adapter.send = async () => { throw new Error('disconnected'); };
+  t.main.setResponses([fail('401 unauthorized')]); t.spare.setResponses([fail('401 unauthorized')]);
+  await t.app.terminal.say(t.project, 'Admin', 'hello?');
+  for (let i = 0; i < 100 && t.said.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.match(t.said[1] ?? '', /can't reach the AI/);
+  await t.app.close();
 });

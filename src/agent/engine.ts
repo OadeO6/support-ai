@@ -135,7 +135,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     if (event.type !== 'issue.changed' || event.change.source !== 'dashboard' || event.change.actor.kind !== 'person' || !event.issue.interfaceId) return;
     const fields = event.fields.filter((f) => ['assignee', 'status', 'approval', 'waitingFor'].includes(f));
     const chat = interfaces.get(project, event.issue.interfaceId);
-    if (!chat || fields.length === 0 || projects.get(project)?.state !== 'published') return;
+    if (!chat || fields.length === 0 || !interfaces.live(chat)) return;
     const people = projects.people(project);
     const by = people.get(event.change.actor.personId)?.name ?? 'Someone';
     state(chat).triggers.push({ source: `b${event.issue.number}`, line: `[b${event.issue.number}] On the dashboard, ${plain(by, 40)} changed ${fields.join(' and ')}. Now: ${issueLine(event.issue, people)}`, issues: [event.issue.number], messages: [] });
@@ -162,7 +162,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const forgotten = parts.board(project).list({ status: ['new', 'in_progress'] }).filter((issue) =>
       !waiting.has(issue.number) && now.getTime() - Date.parse(issue.updatedAt) >= every
       && now.getTime() - Date.parse(store.lookedOver(project, issue.number) ?? '1970-01-01') >= LOOK_AGAIN);
-    for (const chat of interfaces.list(project)) {
+    for (const chat of interfaces.list(project).filter(interfaces.live)) {
       const mine = forgotten.filter((issue) => issue.interfaceId === chat.id).slice(0, 10);
       if (mine.length === 0) continue;
       for (const issue of mine) store.markLookedOver(project, issue.number, now.toISOString());
@@ -175,16 +175,17 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   const tick = () => {
     const now = clock.now();
     for (const wake of wakeups.due()) {
-      if (firing.has(wake.id) || projects.get(wake.project)?.state !== 'published') continue;
+      if (firing.has(wake.id)) continue;
       const chat = interfaces.get(wake.project, wake.interfaceId);
       if (!chat) { wakeups.cancel(wake.project, wake.id); continue; }
+      if (!interfaces.live(chat)) continue;
       if (settled(wake)) { wakeups.finish(wake.id, 'skipped'); continue; }
       firing.add(wake.id);
       state(chat).triggers.push({ source: wake.id, line: `[${wake.id}] Your wake-up${wake.issue ? ` about #${wake.issue}` : ''} is due: ${plain(wake.reason, 500)}`, issues: wake.issue ? [wake.issue] : [], messages: [], wakeUp: wake });
       schedule(chat, 0);
     }
     for (const project of projects.list()) {
-      if (project.state !== 'published') continue;
+      if (project.state === 'archived') continue;
       watch(project.id);
       heartbeat(project.id, now);
       planNight(project.id, now);
@@ -211,7 +212,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   /** One at a time, and only while no chat needs the bot. */
   const lookBack = async (): Promise<void> => {
     if (lookingBack || stopped || [...chats.values()].some((s) => s.running || s.timer !== undefined)) return;
-    const next = store.lookBack.due(clock.now()).find((d) => projects.get(d.project)?.state === 'published');
+    const next = store.lookBack.due(clock.now()).find((d) => (projects.get(d.project)?.state ?? 'archived') !== 'archived');
     const candidates = next ? accounts.candidates({ images: false }) : [];
     if (!next || candidates.length === 0) return;
     lookingBack = true;
@@ -245,8 +246,8 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   /** The team always hears what the bot learned, because code sends it rather than trusting the AI to remember. */
   const tellTeam = async (project: string, context: RunContext) => {
     const knowledge = parts.knowledge(project);
-    const chats = interfaces.list(project);
-    const chat = chats.find((c) => c.slug === knowledge.timing('tell_learning')) ?? chats.find((c) => c.id === projects.get(project)?.alertsTo);
+    const chats = interfaces.list(project).filter(interfaces.live);
+    const chat = chats.find((c) => c.slug === knowledge.timing('tell_learning')) ?? chats.find((c) => c.id === projects.get(project)?.alertsTo) ?? chats.find((c) => c.builtIn);
     const { toConfirm, toAdmin } = context;
     const people = projects.people(project);
     // In a private chat, the bot has just told that person itself.
@@ -285,15 +286,19 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   // ---- One run
 
   const alert = async (project: string, message: string) => {
-    const to = projects.get(project)?.alertsTo;
-    if (!to) { console.error(`[${project}] ${message}`); return; }
-    try { await interfaces.send(project, to, { text: message }); } catch (error) { console.error(`[${project}] alert not delivered: ${message}`, error); }
+    const chats = interfaces.list(project).filter(interfaces.live);
+    // The admin's terminal is the last resort, so nothing is lost if the chosen chat is gone or its app is disconnected.
+    for (const chat of [chats.find((c) => c.id === projects.get(project)?.alertsTo), chats.find((c) => c.builtIn)]) {
+      if (!chat) continue;
+      try { await interfaces.send(project, chat.id, { text: message }); return; } catch (error) { console.error(`[${project}] alert not delivered to ${chat.slug}: ${message}`, error); }
+    }
+    console.error(`[${project}] ${message}`);
   };
 
   const run = async (chat: Interface, s: ChatState): Promise<boolean> => {
     const { project: id } = chat;
     const project = projects.get(id);
-    if (project?.state !== 'published' || !interfaces.get(id, chat.id)) {
+    if (!project || !interfaces.get(id, chat.id) || !interfaces.live(chat)) {
       // Wake-ups stay pending, so they fire again if the project is resumed.
       for (const trigger of s.triggers.splice(0)) if (trigger.wakeUp) firing.delete(trigger.wakeUp.id);
       return true;
@@ -331,7 +336,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     ], timestamp: Date.now() };
     const thought = await think({
       accounts, candidates, thinking, maxSteps, sessionId: `${id}-${chat.id}`, history: withSummary(session), prompt, tools: buildTools(context),
-      system: systemPrompt({ project, chat, chats: interfaces.list(id), people, knowledge }), onModel: (m) => { model = m; }, stopped: () => stopped,
+      system: systemPrompt({ project, chat, chats: interfaces.list(id).map((c) => ({ ...c, silent: !interfaces.live(c) })), people, knowledge }), onModel: (m) => { model = m; }, stopped: () => stopped,
     });
     const endedAt = clock.now().toISOString();
     if (thought.finished || candidates.length > 0) store.addRun({ project: id, interfaceId: chat.id, startedAt, endedAt, saw: saw.now + saw.news, ...record(thought) });
@@ -482,8 +487,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
 
   const compactQuietChats = async () => {
     for (const project of projects.list()) {
-      if (project.state !== 'published') continue;
-      for (const chat of interfaces.list(project.id)) {
+      for (const chat of interfaces.list(project.id).filter(interfaces.live)) {
         const s = state(chat);
         const session = store.session(project.id, chat.id);
         const quiet = session.updatedAt && clock.now().getTime() - Date.parse(session.updatedAt) > quietMs;

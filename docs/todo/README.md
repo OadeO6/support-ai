@@ -13,7 +13,7 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 
 | # | Part | Design | Build |
 |---|---|---|---|
-| 1 | Bot engine | Done | Built, with memory, learning and the owner's chat in the terminal. Tested with a real AI |
+| 1 | Bot engine | Done | Built, with memory, learning and a terminal for every project. Tested with a real AI |
 | 2 | Simulator | Agreed in words. Screens needed | Not started. A simple practice chat exists in the terminal |
 | 3 | Dashboard | Agreed in words. Screens needed | The board, accounts, projects and people work underneath. No pages |
 | 4 | Inspector | Agreed in words. Screen needed | What the bot did is recorded, and the admin can ask the bot about it. No separate session yet |
@@ -33,7 +33,8 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 - [x] [Playbooks](../product/playbooks.md) the bot writes and improves
 - [x] [Learning](../product/learning.md) while working, after an issue is resolved, and nightly
 - [x] Asking for clarification, telling the team, and a yes for risky things
-- [x] The owner's own chat with the bot, in the terminal
+- [x] A terminal for every project, where its admin talks to the bot
+- [ ] Repeat the real-AI stories after the terminal change
 - [ ] Learning from an exported chat or a document
 
 ## 2. Simulator

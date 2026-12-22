@@ -10,6 +10,7 @@
     "login": "node src/cli/login.ts",
     "accounts": "node src/cli/accounts.ts",
     "chat": "node src/cli/chat.ts",
+    "new": "node src/cli/chat.ts --new",
     "practice": "node tests/live/practice.ts",
     "try": "node src/cli/try.ts",
     "test": "node --test --test-force-exit --test-timeout=20000 --test-concurrency=4 \"tests/**/*.test.ts\"",

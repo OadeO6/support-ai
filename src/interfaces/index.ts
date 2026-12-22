@@ -7,6 +7,8 @@ import { anyWord } from '../shared/search.ts';
 import { realClock, type Clock } from '../shared/time.ts';
 import type { Adapter, ChatEvent, Contact, Incoming, Interface, Interfaces, Member, Message, StoredFile } from './api.ts';
 
+import { TERMINAL, terminalAddress } from './terminal.ts';
+
 export type * from './api.ts';
 
 export const interfacesSchema: ModuleSchema = {
@@ -47,7 +49,7 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
   /** Events in one chat are saved one after another, so a slow download can't put them out of order. */
   const queues = new Map<string, Promise<void>>();
 
-  const toInterface = (row: any): Interface => ({ id: `i${row.id}`, project: row.project, adapter: row.adapter, chat: row.chat, kind: row.kind, name: row.name, slug: row.slug });
+  const toInterface = (row: any): Interface => ({ id: `i${row.id}`, project: row.project, adapter: row.adapter, chat: row.chat, kind: row.kind, name: row.name, slug: row.slug, builtIn: row.adapter === TERMINAL });
   const byId = (project: string, id: string) => {
     const row = db.prepare('SELECT * FROM interfaces WHERE project = ? AND id = ? AND removed = 0').get(project, idOf('i', id));
     return row ? toInterface(row) : undefined;
@@ -57,7 +59,11 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
     if (!adapter) throw new Refused('That chat connection is not running.');
     return adapter;
   };
-  const live = (project: string) => projects.get(project)?.state === 'published';
+  /** The admin can teach the bot in their terminal before publishing, and ask it what happened while the project is paused. */
+  const live = (chat: Interface) => {
+    const state = projects.get(chat.project)?.state;
+    return state === 'published' || (chat.builtIn && (state === 'draft' || state === 'paused'));
+  };
 
   const toContact = (project: string, row: any): Contact => {
     const person = projects.people(project).byAccount({ platform: row.platform, address: row.address });
@@ -168,7 +174,7 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
       const row = db.prepare('SELECT * FROM interfaces WHERE adapter = ? AND chat = ? AND removed = 0').get(adapter.id, chatId);
       if (!row) return undefined;
       const chat = toInterface(row);
-      return live(chat.project) ? chat : undefined;
+      return live(chat) ? chat : undefined;
     };
     if (event.from.address === adapter.address || !find()) return Promise.resolve();
     const key = `${adapter.id}|${chatId}`;
@@ -190,11 +196,11 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
   const speakable = (project: string, interfaceId: string) => {
     const chat = byId(project, interfaceId);
     if (!chat) throw new Refused('That chat is not registered in this project, so nothing can be sent there.');
-    if (!live(project)) throw new Refused('This project is not published, so the bot stays silent.');
+    if (!live(chat)) throw new Refused(`This project is ${projects.get(project)?.state ?? 'gone'}, so nothing can be sent to ${chat.name} until the admin publishes it.`);
     return { chat, adapter: adapterOf(chat.adapter) };
   };
 
-  return {
+  const self: Interfaces = {
     async addAdapter(adapter) {
       if (adapters.has(adapter.id)) throw new Error(`Adapter ${adapter.id} is already added.`);
       adapters.set(adapter.id, adapter);
@@ -226,13 +232,22 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
         return byId(project, `i${lastInsertRowid}`)!;
       }).immediate();
     },
+    addTerminal(project) {
+      const people = projects.people(project);
+      const address = terminalAddress(project);
+      people.link(people.list().find((p) => p.admin)!.id, { platform: TERMINAL, address });
+      return self.register({ project, adapter: TERMINAL, kind: 'direct', chat: address, name: 'Terminal' });
+    },
     remove(project, id) {
-      const last = db.prepare('SELECT COUNT(*) AS n FROM interfaces WHERE project = ? AND removed = 0').get(project) as { n: number };
-      if (live(project) && last.n === 1 && byId(project, id)) throw new Refused('A published project needs at least one interface. Pause the project first.');
+      const chat = byId(project, id);
+      if (chat?.builtIn) throw new Refused("The terminal comes with the project and can't be removed.");
+      const others = self.list(project).filter((c) => !c.builtIn);
+      if (projects.get(project)?.state === 'published' && chat && others.length === 1) throw new Refused('A published project needs at least one interface. Pause the project first.');
       db.prepare('UPDATE interfaces SET removed = 1 WHERE project = ? AND id = ?').run(project, idOf('i', id));
     },
     list: (project) => db.prepare('SELECT * FROM interfaces WHERE project = ? AND removed = 0 ORDER BY id').all(project).map(toInterface),
     get: byId,
+    live,
 
     message: (project, id) => messageById(project, idOf('m', id)),
     history(project, interfaceId, { limit = 50, after, before } = {}) {
@@ -302,4 +317,5 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
       return () => listeners.delete(listener);
     },
   };
+  return self;
 }

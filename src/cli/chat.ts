@@ -1,12 +1,14 @@
-// Talk to the bot. This is the owner's private chat with the real system, and it is kept between visits.
-//   ./support chat                       a conversation
-//   ./support chat "what is still open?" one question
+// Talk to the bot in a project's terminal, as its admin. This is the real system, and everything is kept between visits.
+//   ./support chat                            a conversation
+//   ./support chat camp                       in the project called Camp, when there are several
+//   ./support chat camp "what is still open?"  one question
+//   ./support new                             make another project
 import { appendFileSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { openApp, type App } from '../app.ts';
-import { OWNER, terminalChat } from '../interfaces/terminal.ts';
 import type { IncomingFile, Interface } from '../interfaces/index.ts';
+import type { Project } from '../projects/index.ts';
 import { DATA, loadModels } from './config.ts';
 
 const HELP = `
@@ -24,8 +26,8 @@ const dim = (text: string) => `\x1b[2m${text}\x1b[0m`;
 const green = (text: string) => `\x1b[32m${text}\x1b[0m`;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** Asked in the command itself, or sent in from another command. */
-const question = (process.argv.slice(2).join(' ') || (process.stdin.isTTY ? '' : readFileSync(0, 'utf8'))).trim();
+const args = process.argv.slice(2);
+const makeNew = args[0] === '--new';
 let app: App;
 try {
   const { models, order } = await loadModels();
@@ -35,6 +37,10 @@ try {
   console.log((error as Error).message);
   process.exit(1);
 }
+/** The first word can name the project. A question is quoted, so it is one word here. */
+const named = args.length <= 2 ? app.projects.list().find((p) => p.name.toLowerCase() === args[0]?.trim().toLowerCase()) : undefined;
+/** Asked in the command itself, or sent in from another command. */
+const question = makeNew ? '' : (args.slice(named ? 1 : 0).join(' ') || (process.stdin.isTTY ? '' : readFileSync(0, 'utf8'))).trim();
 // Technical trouble goes to a file, not into the conversation.
 console.error = (...parts: unknown[]) => appendFileSync(join(DATA, 'errors.log'), `${new Date().toISOString()} ${parts.map((p) => (p instanceof Error ? p.stack : String(p))).join(' ')}\n`, { mode: 0o600 });
 
@@ -50,34 +56,44 @@ const print = (text: string) => {
   console.log(text);
   if (process.stdout.isTTY && !question && !waiting && !closed) terminal.prompt(true);
 };
-const chat = terminalChat((text) => { heard++; print(question ? text : `${green(`${botName}:`)} ${text}\n`); });
-await app.interfaces.addAdapter(chat.adapter);
+const ask = async (text: string, usual = '') => (await terminal.question(`${text}${usual ? ` [${usual}]` : ''}: `)).trim() || usual;
 
-/** The first time, the owner names the project and becomes its admin. */
-async function setUp(): Promise<string> {
-  const ask = async (text: string, usual = '') => (await terminal.question(`${text}${usual ? ` [${usual}]` : ''}: `)).trim() || usual;
-  console.log('\nThis is the first time, so three quick questions. Nothing is connected to WhatsApp yet.\n');
+/** Whoever makes a project becomes its admin, and its terminal comes with it. */
+async function setUp(): Promise<Project> {
+  const others = app.projects.list();
+  const me = others[0] && app.projects.people(others[0].id).list().find((p) => p.admin);
+  console.log(`\n${others.length ? 'A new project.' : 'This is the first time, so a few quick questions.'} You can talk to the bot here at once. It works in other chats only after you connect one and publish.\n`);
   let name = '';
-  while (!name) name = await ask('Your name');
-  const project = app.projects.create({ name: await ask('What is the project called?', 'Camp'), botName: await ask('What should the bot be called?', 'Camp Helper') }, { name, about: 'Owner of the project' });
-  const files = (readdirSync(TEMPLATE, { recursive: true }) as string[]).filter((file) => file.endsWith('.md'));
-  const admin = app.projects.people(project.id).list()[0]!;
-  app.knowledge(project.id).load(Object.fromEntries(files.map((file) => [file, readFileSync(join(TEMPLATE, file), 'utf8')])), { actor: { kind: 'person', personId: admin.id }, source: 'terminal' });
-  return project.id;
+  while (!name) name = await ask('Your name', me?.name);
+  let title = '';
+  while (!title) {
+    title = await ask('What is the project called?', others.length ? '' : 'Camp');
+    if (others.some((p) => p.name.toLowerCase() === title.toLowerCase())) { console.log('  There is already a project with that name.'); title = ''; }
+  }
+  const botName = await ask('What should the bot be called?', `${title} Helper`);
+  const fromCamp = /^y/i.test(await ask("Start from the camp's draft instructions? yes or no", others.length ? 'no' : 'yes'));
+  const project = app.projects.create({ name: title, botName }, { name, about: 'Owner of the project', ...(me?.userId && { id: me.userId }) });
+  if (fromCamp) {
+    const files = (readdirSync(TEMPLATE, { recursive: true }) as string[]).filter((file) => file.endsWith('.md'));
+    const admin = app.projects.people(project.id).list().find((p) => p.admin)!;
+    app.knowledge(project.id).load(Object.fromEntries(files.map((file) => [file, readFileSync(join(TEMPLATE, file), 'utf8')])), { actor: { kind: 'person', personId: admin.id }, source: 'terminal' });
+  }
+  return project;
 }
 
-async function openChat(): Promise<{ project: string; here: Interface; name: string }> {
-  const projects = app.projects.list();
-  if (projects.length === 0 && question) throw new Error('Nothing is set up yet. Run ./support chat first.');
-  const project = projects[0]?.id ?? await setUp();
-  const people = app.projects.people(project);
-  const admin = people.list().find((p) => p.admin)!;
-  people.link(admin.id, { platform: 'terminal', address: OWNER });
-  const here = app.interfaces.list(project).find((c) => c.adapter === 'terminal') ?? app.interfaces.register({ project, adapter: 'terminal', kind: 'direct', chat: OWNER, name: 'Admin chat' });
-  const { state, alertsTo } = app.projects.get(project)!;
-  if (!alertsTo) app.projects.update(project, { alertsTo: here.id });
-  if (state === 'draft') app.projects.setState(project, 'published');
-  return { project, here, name: admin.name };
+async function chooseProject(): Promise<Project> {
+  const projects = app.projects.list().filter((p) => p.state !== 'archived');
+  if (named) return named;
+  if (makeNew || (projects.length === 0 && !question)) return setUp();
+  if (projects.length === 0) throw new Error('Nothing is set up yet. Run ./support chat first.');
+  if (projects.length === 1) return projects[0]!;
+  const names = projects.map((p) => p.name).join(', ');
+  if (question) throw new Error(`Say which project, such as: ./support chat "${projects[0]!.name}" "${question}"\nYour projects: ${names}`);
+  for (;;) {
+    const typed = (await ask(`Which project? ${names}`)).toLowerCase();
+    const found = projects.find((p) => p.name.toLowerCase() === typed);
+    if (found) return found;
+  }
 }
 
 /** Shows that it is thinking until it answers. If the AI can't be reached the engine keeps trying, so this doesn't wait. */
@@ -139,18 +155,25 @@ async function close(code = 0): Promise<never> {
 }
 
 try {
-  const { project, here, name } = await openChat();
-  botName = app.projects.get(project)!.botName;
+  const chosen = await chooseProject();
+  const project = chosen.id;
+  const here = app.interfaces.list(project).find((c) => c.builtIn)!;
+  const name = app.projects.people(project).list().find((p) => p.admin)!.name;
+  botName = chosen.botName;
+  app.terminal.watch(project, (text) => { heard++; print(question ? text : `${green(`${botName}:`)} ${text}\n`); });
   app.engine.start();
   if (question) {
-    await chat.say(name, question);
+    await app.terminal.say(project, name, question);
     await answer(project, here);
     await close();
   }
-  const earlier = app.interfaces.history(project, here.id, { limit: 4 });
-  console.log(`\n${green(botName)}${dim(` · ${app.projects.get(project)!.name} · /help for more, /quit to leave`)}\n`);
-  for (const m of earlier) console.log(dim(`${m.from ? name : botName}: ${m.text}`));
-  if (earlier.length) console.log();
+  const only = chosen.state === 'published' ? '' : ` · ${chosen.state === 'paused' ? 'paused' : 'not published yet'}, so it works only here`;
+  console.log(`\n${green(botName)}${dim(` · ${chosen.name}${only} · /help for more, /quit to leave`)}\n`);
+  // What was said last, and anything it wrote since you were last here.
+  const history = app.interfaces.history(project, here.id, { limit: 30 });
+  const mine = history.findLastIndex((m) => m.from);
+  history.slice(Math.max(0, Math.min(mine, history.length - 4))).forEach((m) => console.log(m.from ? dim(`${name}: ${m.text}`) : `${green(`${botName}:`)} ${m.text}`));
+  if (history.length) console.log();
   terminal.setPrompt(`${name}: `);
   terminal.prompt();
   let answering = Promise.resolve();
@@ -162,10 +185,10 @@ try {
       else if (command === '/help') console.log(HELP);
       else if (command === '/board') showBoard(project);
       else if (command === '/memory') showMemory(project);
-      else if (command === '/file') { const { file, text } = readFile(rest); await chat.say(name, text, [file]); answering = answer(project, here); return; }
+      else if (command === '/file') { const { file, text } = readFile(rest); await app.terminal.say(project, name, text, [file]); answering = answer(project, here); return; }
       else if (command) console.log('  There is no such command. Type /help\n');
       // Not waited for, so lines pasted together are read together.
-      else if (line) { await chat.say(name, line); answering = answer(project, here); return; }
+      else if (line) { await app.terminal.say(project, name, line); answering = answer(project, here); return; }
     } catch (error) { console.log(`  ${(error as Error).message}\n`); }
     if (!closed && !waiting) terminal.prompt();
   };

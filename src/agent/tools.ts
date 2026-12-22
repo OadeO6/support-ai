@@ -65,10 +65,11 @@ export function mayConfirm(personId: string | undefined, people: ProjectPeople, 
   return person.admin === true || named.includes(person.name.toLowerCase()) || named.includes(person.id);
 }
 export const confirmers = (people: ProjectPeople, knowledge: Knowledge) => people.list().filter((p) => mayConfirm(p.id, people, knowledge));
-/** A person's own registered chat, if they have one. */
-export const chatWith = (person: Person, chats: Interface[]) => chats.find((c) => c.kind === 'direct' && person.accounts?.some((a) => a.address === c.chat));
+const isWith = (chat: Interface, person: Person) => chat.kind === 'direct' && person.accounts?.some((a) => a.address === chat.chat) === true;
+/** A person's own registered chat, if they have one. The terminal doesn't count, because it is seen only when it is opened. */
+export const chatWith = (person: Person, chats: Interface[]) => chats.find((c) => !c.builtIn && isWith(c, person));
 /** Who a private chat is with. */
-export const personIn = (chat: Interface, people: Pick<ProjectPeople, 'list'>) => (chat.kind === 'direct' ? people.list().find((p) => chatWith(p, [chat])) : undefined);
+export const personIn = (chat: Interface, people: Pick<ProjectPeople, 'list'>) => people.list().find((p) => isWith(chat, p));
 const issueNumber = int({ minimum: 1, description: 'The issue number' });
 const memoryItems = arr(obj({
   kind: oneOf([...KINDS.issue], { description: 'need: missing detail. have: known detail. conflict: things that disagree. ruling: a decision and who made it. tried: attempted and the result. person: how to treat them. ref: another issue or lesson. next: what should happen next. cause and fix: once solved.' }),
@@ -474,9 +475,8 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     }), (args) => {
       const person = people.get(args.to);
       if (!person?.team) throw new Refused('Questions like this go to the team.');
-      const chats = interfaces.list(project);
-      const own = chatWith(person, chats);
-      const target = own ?? chats.find((c) => c.slug === knowledge.timing('tell_learning')) ?? chat;
+      const chats = interfaces.list(project).filter(interfaces.live);
+      const target = chatWith(person, chats) ?? chats.find((c) => c.slug === knowledge.timing('tell_learning')) ?? (person.admin ? chats.find((c) => c.builtIn) : undefined) ?? chat;
       const timeZone = validTimeZone(knowledge.timing('time_zone', target.slug));
       const wake = wakeups.set({ project, interfaceId: target.id, issue: args.issue ?? null, due: afterQuietHours(clock.now(), knowledge.timing('quiet_hours', target.slug), timeZone), reason: `Looking back, you wanted to ask ${person.name} (${person.id}): ${args.question}`, skipIf: 'never' });
       return `It will be asked in ${target.slug} (${wake.id}).`;

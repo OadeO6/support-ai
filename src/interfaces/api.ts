@@ -52,6 +52,8 @@ export type Interface = {
   name: string;
   /** Used for file and instruction folder names, such as 'support-group'. Unique in the project. */
   slug: string;
+  /** The admin's terminal. It comes with the project, can't be removed, and works before publishing and while paused. */
+  builtIn: boolean;
 };
 
 /** Someone seen in a chat. `id` never changes; `person` appears once their number is linked to someone in the project. */
@@ -87,9 +89,13 @@ export interface Interfaces {
   availableGroups(adapterId: string): Promise<{ id: string; name: string; members: number }[]>;
 
   register(input: { project: string; adapter: string; kind: 'group' | 'direct'; chat: string; name: string }): Interface;
+  /** Gives a new project its admin's terminal. */
+  addTerminal(project: string): Interface;
   remove(project: string, id: string): void;
   list(project: string): Interface[];
   get(project: string, id: string): Interface | undefined;
+  /** Whether the bot may listen and speak there now, given the project's state. */
+  live(chat: Interface): boolean;
 
   message(project: string, id: string): Message | undefined;
   /** Oldest first. The latest ones, or with `after`, the ones that came right after it. */
@@ -99,10 +105,10 @@ export interface Interfaces {
   contacts(project: string, interfaceId?: string): Contact[];
   readFile(project: string, fileId: string): Promise<{ file: StoredFile; data: Uint8Array } | undefined>;
 
-  /** `text` may tag people as @p2 or @c17. Refused unless the interface is registered and the project published. */
+  /** `text` may tag people as @p2 or @c17. Refused unless the interface is registered and live. */
   send(project: string, interfaceId: string, message: { text: string; replyTo?: string }): Promise<Message>;
   react(project: string, messageId: string, emoji: string | null): Promise<void>;
 
-  /** Called after an event in a registered chat of a published project is saved. */
+  /** Called after an event in a live chat is saved. */
   on(listener: (event: ChatEvent) => void): () => void;
 }

@@ -3,5 +3,5 @@
 # So a file can be named from the folder you are in.
 export SUPPORT_CWD="$PWD"
 cd "$(dirname "$0")" || exit 1
-[ -n "$1" ] || { echo "Use: ./support chat | login | accounts | try | practice | test"; exit 1; }
+[ -n "$1" ] || { echo "Use: ./support chat | new | login | accounts | try | practice | test"; exit 1; }
 PATH="$PWD/.tools/node/bin:$PATH" exec npm run -s "$1" -- "${@:2}"

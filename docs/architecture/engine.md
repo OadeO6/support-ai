@@ -13,7 +13,7 @@ How the bot's main engine works, as built. The reasons are in [agent.md](agent.m
 
 | Guarantee | How |
 |---|---|
-| Only registered chats of published projects are read or written | Checked where messages enter and leave |
+| Only registered chats of published projects are read or written, apart from the terminal | Checked where messages enter and leave |
 | Whose word a change rests on | Taken from the stored message or reaction, never from the AI |
 | Every action names a rule, lesson or playbook | A made-up one is refused. "judgement" is allowed and shows in the record |
 | Nobody can fake a message, a name or a team member | Typed text is flattened to one line, and names are cleaned |
@@ -41,20 +41,25 @@ The design is in [learning](../product/learning.md), [playbooks](../product/play
 | Notices end | They disappear at their end time |
 | Nothing is lost | Replaced items are kept, and can be put back |
 
-## The owner's chat
+## The terminal
 
-`./support chat` is the owner's own way in to the real system, not a test. The first time, it asks for a name and creates the project. After that it carries on where it left off, and `./support chat "a question"` asks one thing.
+Every project's admin has a [terminal](../product/interfaces.md#the-terminal). This is the real system, not a test, and everything is kept in `data/`, outside git.
 
-- It is a private chat like any other, on its own [adapter](chat-adapters.md), linked to the project's admin. The same engine, memory and rules apply.
+| Command | What it does |
+|---|---|
+| `./support chat` | Opens the terminal. The first time, it asks a few questions and creates the project. With several projects, it asks which |
+| `./support chat camp` | Opens the terminal of the project called Camp |
+| `./support chat camp "what is still open?"` | Asks one thing |
+| `./support new` | Creates another project |
+
+- It has its own [adapter](chat-adapters.md). The same engine, memory and rules apply as in any chat.
 - In a private chat the bot always answers. In a group it may stay quiet.
-- Only in the admin's own chat can it read its records, to explain what it did and why, and what other chats know.
 - It can do what the admin asks: update issues, write in another chat, remember, remind. It can't change the instructions people wrote, and says where to change them.
 - The bot runs only while this window is open, until it [runs as a service](../todo/README.md#6-running-it-for-real). Reminders that came due while it was closed arrive when it is opened. Only one copy can run on the same data.
-- Everything is kept in `data/`, outside git.
 
 ## When the AI is unavailable
 
-It moves to the next account and carries on from the same step. If none work, it tells the project's alert chat once, stays silent elsewhere, tries again after 1, 5, 15 and then every 30 minutes, and says when it has caught up. No messages are lost.
+It moves to the next account and carries on from the same step. If none work, it tells the project's alert chat once, or the terminal if that chat can't be reached, stays silent elsewhere, tries again after 1, 5, 15 and then every 30 minutes, and says when it has caught up. No messages are lost.
 
 ## Trying it
 
