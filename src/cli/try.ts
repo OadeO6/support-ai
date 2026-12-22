@@ -13,7 +13,7 @@ const details = args.includes('--details');
 const named = args.indexOf('--model');
 const model = named >= 0 ? args[named + 1] : undefined;
 const wanted = args.filter((a, i) => /^\d+$/.test(a) && i !== named + 1).map(Number);
-const { models, order, perMinute } = loadModels(model);
+const { models, order, perMinute } = await loadModels(model);
 const turn = perMinute ? pace(perMinute) : undefined;
 const chosen = examples.filter((e) => wanted.length === 0 || wanted.includes(e.id));
 

@@ -15,7 +15,7 @@ The login is made for a browser on the same machine. On a server, the final addr
 
 ## Signing in
 
-Run `./support login` in a terminal on the server and follow its three steps. It uses the preferred login above. The login is kept in `~/.config/support-assistant/logins.json`, readable only by this server's user, and is separate from the Codex app's own login.
+Run `./support login` in a terminal on the server and choose ChatGPT. It uses the preferred login above. The login is kept in `~/.config/support-assistant/logins.json`, readable only by this server's user, and is separate from the Codex app's own login.
 
 A ChatGPT plan's allowance is shared with everything else that uses it, including Codex, so a busy group could use up part of it.
 

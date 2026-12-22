@@ -30,4 +30,4 @@ It moves to the next account and carries on from the same step. If none work, it
 
 - `./support test` checks the code with a pretend AI.
 - `./support try` plays the [camp's examples](../../templates/camp/interfaces/support-group/examples.md) with a real AI, skipping the waiting. `./support try 4 5 --details` plays only those and shows each step. `--model provider/model` compares models.
-- The key is read from `~/.config/support-assistant/env`, outside the project.
+- Accounts are [connected](../providers/connecting.md) with `./support login`.

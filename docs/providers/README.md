@@ -19,3 +19,5 @@ The licences of code we use are in [code-licences.md](code-licences.md). Breakin
 Tasks are in [todo/legal.md](../todo/legal.md).
 
 For trying the bot without a subscription, see [free accounts for testing](free-for-testing.md).
+
+How to connect any of them is in [connecting.md](connecting.md).

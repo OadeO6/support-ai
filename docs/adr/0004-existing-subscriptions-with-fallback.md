@@ -13,5 +13,5 @@ The software makes these connections possible, and whoever runs it is responsibl
 
 - A provider could limit or block an account during the camp. Fallback reduces the harm but does not remove the risk.
 - Everything specific to a provider stays in its plug-in or config.
-- Claude is off by default because it may bill extra. Grok is left for later.
+- One sign-in command covers every account Pi supports. Plans that Pi can only reach by posing as another company's app are left out. See [connecting](../providers/connecting.md).
 - Current findings are in [providers/](../providers/README.md).

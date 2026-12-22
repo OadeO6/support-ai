@@ -16,11 +16,11 @@ The full terms of service have not been read.
 
 ## Claude
 
-Hermes's source and our earlier check say outside apps may bill as extra usage. Off by default for that reason.
+A Claude plan can't be connected, because Pi signs in as Claude Code. See [connecting](connecting.md#left-out). An API key works, but is pay-as-you-go.
 
 ## Grok
 
-Left for later. Hermes's login sends headers naming Grok's own app. Pi has a different login that names Pi as the referrer. Whether xAI permits it is unclear.
+A Grok or X plan can be connected. Pi's login names Pi as the app, unlike Hermes's, which names Grok's own. Whether xAI permits it is unclear.
 
 ## Anything else
 

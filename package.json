@@ -8,6 +8,7 @@
   },
   "scripts": {
     "login": "node src/cli/login.ts",
+    "accounts": "node src/cli/accounts.ts",
     "try": "node src/cli/try.ts",
     "test": "node --test --test-force-exit --test-timeout=20000 --test-concurrency=4 \"tests/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"

@@ -1,37 +1,45 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import type { Models } from '@earendil-works/pi-ai';
 import { builtinModels } from '@earendil-works/pi-ai/providers/all';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { fileLogins } from '../accounts/logins.ts';
 
-/** Keys and logins live outside the project folder, so they can't be saved with the code by accident. */
-export const PRIVATE = join(homedir(), '.config', 'support-assistant');
+/** Keys, logins and the chosen models live outside the project folder, so they can't be saved with the code by accident. */
+export const PRIVATE = process.env.SUPPORT_PRIVATE || join(homedir(), '.config', 'support-assistant');
 export const KEY_FILE = join(PRIVATE, 'env');
-export const LOGIN_FILE = join(PRIVATE, 'logins.json');
+const ORDER_FILE = join(PRIVATE, 'models.json');
 
-export const allModels = () => builtinModels({ credentials: fileLogins(LOGIN_FILE) });
-const signedIn = (provider: string) => existsSync(LOGIN_FILE) && provider in JSON.parse(readFileSync(LOGIN_FILE, 'utf8'));
+/** A sensible first choice for some accounts. Any other account and model works too; these only save a decision. */
+export const SUGGESTED: Record<string, string> = {
+  'opencode-go': 'glm-5.3-flash', openai: 'gpt-6-luna', minimax: 'MiniMax-M3.1-Flash', nvidia: 'z-ai/glm-5.3-flash', google: 'gemini-3.5-flash-lite',
+};
+/** Calls a minute that free accounts allow, with some room to spare. */
+const FREE_LIMITS: Record<string, number> = { nvidia: 30, google: 12 };
 
-/**
- * The accounts we know how to use, best first. Free ones are for made-up test conversations only: they are limited,
- * and what is sent may be used to improve the provider's products.
- */
-const ACCOUNTS = [
-  { key: 'OPENCODE_API_KEY', provider: 'opencode-go', models: ['opencode-go/glm-5.3-flash', 'opencode-go/gpt-6-luna'], perMinute: undefined, testOnly: false },
-  { key: 'ChatGPT login', provider: 'openai', models: ['openai/gpt-6-luna', 'openai/gpt-6.1-terra'], perMinute: undefined, testOnly: false },
-  { key: 'NVIDIA_API_KEY', provider: 'nvidia', models: ['nvidia/z-ai/glm-5.3-flash', 'nvidia/minimaxai/minimax-m3.1-flash'], perMinute: 30, testOnly: true },
-  { key: 'GEMINI_API_KEY', provider: 'google', models: ['google/gemini-3.5-flash-lite'], perMinute: 12, testOnly: true },
-];
-
-const ready = (account: (typeof ACCOUNTS)[number]) => (account.provider === 'openai' ? signedIn('openai') : Boolean(process.env[account.key]));
-
-/** Uses `chosen`, or SUPPORT_MODELS=provider/model,provider/model, or the first account that has a key. */
-export function loadModels(chosen?: string): { models: Models; order: string[]; perMinute: number | undefined; testOnly: boolean } {
+/** Every account type Pi supports, with whatever has been signed in to on this machine. */
+export function allModels() {
   if (existsSync(KEY_FILE)) process.loadEnvFile(KEY_FILE);
-  const asked = (chosen ?? process.env.SUPPORT_MODELS ?? '').split(',').map((name) => name.trim()).filter(Boolean);
-  const account = asked.length > 0 ? ACCOUNTS.find((a) => asked[0]!.startsWith(`${a.provider}/`)) : ACCOUNTS.find(ready);
-  if (asked.length === 0 && !account) throw new Error(`There is no AI account yet. Run ./support login for ChatGPT, or add a key to ${KEY_FILE}`);
-  if (account && !ready(account)) throw new Error(account.provider === 'openai' ? 'You are not signed in to ChatGPT. Run ./support login' : `${account.key} is empty in ${KEY_FILE}`);
-  return { models: allModels(), order: asked.length > 0 ? asked : account!.models, perMinute: account?.perMinute, testOnly: account?.testOnly ?? false };
+  return builtinModels({ credentials: fileLogins(join(PRIVATE, 'logins.json')) });
+}
+
+export const readOrder = (): string[] => (existsSync(ORDER_FILE) ? JSON.parse(readFileSync(ORDER_FILE, 'utf8')) : []);
+export function saveOrder(order: string[]): void {
+  mkdirSync(PRIVATE, { recursive: true, mode: 0o700 });
+  writeFileSync(ORDER_FILE, `${JSON.stringify(order, null, 2)}\n`, { mode: 0o600 });
+}
+export const splitName = (name: string) => ({ provider: name.slice(0, name.indexOf('/')), id: name.slice(name.indexOf('/') + 1) });
+
+/** Uses `chosen`, or the saved order, or the suggested model of each account that is signed in. */
+export async function loadModels(chosen?: string): Promise<{ models: Models; order: string[]; perMinute: number | undefined }> {
+  const models = allModels();
+  let order = (chosen ?? process.env.SUPPORT_MODELS ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+  if (order.length === 0) order = readOrder();
+  if (order.length === 0) {
+    const ready = new Set((await models.getAvailable()).map((m) => m.provider));
+    order = Object.entries(SUGGESTED).filter(([provider]) => ready.has(provider)).map(([provider, id]) => `${provider}/${id}`);
+  }
+  if (order.length === 0) throw new Error('No AI account is set up yet. Run ./support login');
+  const limits = order.flatMap((name) => FREE_LIMITS[splitName(name).provider] ?? []);
+  return { models, order, perMinute: limits.length ? Math.min(...limits) : undefined };
 }
