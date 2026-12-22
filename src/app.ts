@@ -6,6 +6,7 @@ import { agentSchema, openStore } from './agent/store.ts';
 import { boardSchema, openBoard, type Board } from './board/index.ts';
 import { interfacesSchema, openInterfaces, type Interfaces } from './interfaces/index.ts';
 import { knowledgeSchema, openKnowledge, type Knowledge } from './knowledge/index.ts';
+import { openMedia } from './media/index.ts';
 import { openProjects, openUsers, projectsSchema } from './projects/index.ts';
 import { openDb } from './shared/db.ts';
 import { diskStore, memoryStore } from './shared/files.ts';
@@ -20,7 +21,8 @@ export function openApp({ dataFolder, models, modelOrder, clock = realClock, eng
   const users = openUsers(db);
   let interfaces: Interfaces;
   const projects = openProjects(db, { hasInterface: (id) => interfaces.list(id).length > 0 });
-  interfaces = openInterfaces(db, { projects, files: dataFolder ? diskStore(join(dataFolder, 'files')) : memoryStore(), clock });
+  const files = dataFolder ? diskStore(join(dataFolder, 'files')) : memoryStore();
+  interfaces = openInterfaces(db, { projects, files, clock });
 
   const boards = new Map<string, Board>();
   const board = (project: string): Board => {
@@ -34,7 +36,7 @@ export function openApp({ dataFolder, models, modelOrder, clock = realClock, eng
   };
   const wakeups = openWakeUps(db, clock);
   const accounts = openAccounts(models, modelOrder, () => clock.now().getTime());
-  const engine = createEngine({ projects, interfaces, board, knowledge, wakeups, accounts, store: openStore(db), clock }, engineOptions);
+  const engine = createEngine({ projects, interfaces, board, knowledge, wakeups, accounts, store: openStore(db), media: openMedia(files), clock }, engineOptions);
   return {
     db, users, projects, interfaces, board, knowledge, wakeups, accounts, engine,
     async close() {

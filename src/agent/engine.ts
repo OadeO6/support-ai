@@ -4,13 +4,14 @@ import { failureKind, type Accounts } from '../accounts/index.ts';
 import type { Board, BoardEvent, Issue } from '../board/index.ts';
 import type { ChatEvent, Interface, Interfaces, Message } from '../interfaces/index.ts';
 import type { Knowledge } from '../knowledge/index.ts';
+import type { Media } from '../media/index.ts';
 import type { Projects } from '../projects/index.ts';
 import { afterQuietHours, duration, shortTime, validTimeZone, type Clock } from '../shared/time.ts';
 import type { WakeUp, WakeUps } from '../wakeups/index.ts';
 import { systemPrompt } from './prompt.ts';
 import type { Run, Session, Store } from './store.ts';
 import { buildTools, issueText, type RunContext } from './tools.ts';
-import { issueLine, messageLine, plain, who, type Looks } from './view.ts';
+import { issueLine, messageLine, pdfText, plain, who, type Looks } from './view.ts';
 
 /** Something other than a new message that the bot should look at. */
 type Trigger = { source: string; line: string; issues: number[]; messages: string[]; wakeUp?: WakeUp };
@@ -35,12 +36,16 @@ export type EngineOptions = {
 
 export type Parts = {
   projects: Projects; interfaces: Interfaces; board: (project: string) => Board; knowledge: (project: string) => Knowledge;
-  wakeups: WakeUps; accounts: Accounts; store: Store; clock: Clock;
+  wakeups: WakeUps; accounts: Accounts; store: Store; media: Media; clock: Clock;
 };
 
 const WHY = { limit: 'the usage limit is reached', login: 'an account needs to be signed in again', temporary: 'the service is not responding' };
 const LOOK_AGAIN = 12 * 3_600_000;
 const NEW_MESSAGES = 100;
+const MAX_FILES = 6;
+const MAX_IMAGES = 8;
+/** PDFs up to this many pages are shown in full. */
+const SHORT_PDF = 5;
 const tokens = (value: unknown) => Math.ceil(JSON.stringify(value).length / 4);
 const open = (issue: Issue | undefined) => issue?.status === 'new' || issue?.status === 'in_progress';
 const textOf = (message: AssistantMessage) => message.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n').trim();
@@ -189,17 +194,17 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const people = projects.people(id);
     const links = store.links(id);
     const look: Looks = { timeZone: validTimeZone(knowledge.timing('time_zone', chat.slug)), contact: (c) => interfaces.contact(id, c), issuesOf: links.of };
-    const images = await collectImages(id, news);
-    const candidates = accounts.candidates({ images: images.length > 0 });
+    const files = await collectFiles(id, news);
+    const candidates = accounts.candidates({ images: files.images.length > 0 });
     const startedAt = clock.now().toISOString();
 
     let model: Model<Api> | undefined = candidates[0];
     const context: RunContext = {
-      project: id, chat, interfaces, board, knowledge, people, wakeups, clock, links, look,
+      project: id, chat, interfaces, board, knowledge, people, wakeups, clock, media: parts.media, links, look,
       events: new Set(triggers.map((t) => t.source).filter((source) => !source.startsWith('m'))),
       seesImages: () => model?.input.includes('image') === true,
     };
-    const saw = situation({ chat, news, triggers, board, knowledge, context, look });
+    const saw = situation({ chat, news, triggers, board, knowledge, context, look, files: files.texts });
     const record: Omit<Run, 'id'> = { project: id, interfaceId: chat.id, startedAt, endedAt: startedAt, model: null, saw: saw.now + saw.news, steps: [], note: '', error: null, tokensIn: 0, tokensOut: 0, cost: 0 };
 
     let steps = 0;
@@ -226,7 +231,11 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     });
 
     const before = agent.state.messages.length;
-    const prompt: UserMessage = { role: 'user', content: [{ type: 'text', text: saw.now + saw.news }, ...images], timestamp: Date.now() };
+    const prompt: UserMessage = { role: 'user', content: [
+      { type: 'text', text: saw.now + saw.news },
+      // A model that can't see pictures is told they exist, so it can ask instead of guessing.
+      ...files.images.flatMap(({ label, image }) => [{ type: 'text' as const, text: `[${label}]` }, image]),
+    ], timestamp: Date.now() };
     let finished = false;
     for (const candidate of candidates) {
       model = candidate;
@@ -281,7 +290,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   };
 
   /** Only what matters now is shown in full: issues linked to what just happened, and those of the people involved. */
-  const situation = (input: { chat: Interface; news: Message[]; triggers: Trigger[]; board: Board; knowledge: Knowledge; context: RunContext; look: Looks }) => {
+  const situation = (input: { chat: Interface; news: Message[]; triggers: Trigger[]; board: Board; knowledge: Knowledge; context: RunContext; look: Looks; files: string[] }) => {
     const { chat, news, triggers, board, knowledge, context, look } = input;
     const people = context.people;
     const relevant = new Set<number>(triggers.flatMap((t) => t.issues));
@@ -305,15 +314,40 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
         + block('issues_in_focus', shown.map((n) => issueText(context, n)))
         + block('other_open_issues', [...others.slice(0, 40).map((i) => issueLine(i, people)), ...(others.length > 40 ? [`…and ${others.length - 40} more. Use search.`] : [])])
         + block('your_wake_ups', pending.map((w) => `${w.id} due ${shortTime(w.due, look.timeZone)}${w.issue ? ` about #${w.issue}` : ''}: ${plain(w.reason, 200)}`))
-        + block('messages_referred_to', repliedTo.map((m) => messageLine(m, look))),
+        + block('messages_referred_to', repliedTo.map((m) => messageLine(m, look)))
+        + block('new_files', input.files),
       news: block('new', [...news.map((m) => messageLine(m, look)), ...triggers.map((t) => t.line)]),
     };
   };
 
-  const collectImages = async (project: string, news: Message[]): Promise<ImageContent[]> => {
-    const files = news.filter((m) => m.from).flatMap((m) => m.files).filter((f) => /^image\/(png|jpeg|webp|gif)$/.test(f.mime) && f.size < 5_000_000).slice(-4);
-    const loaded = await Promise.all(files.map((f) => interfaces.readFile(project, f.id)));
-    return loaded.flatMap((f) => (f ? [{ type: 'image' as const, data: Buffer.from(f.data).toString('base64'), mimeType: f.file.mime }] : []));
+  /**
+   * Pictures and PDFs in the new messages, each labelled so it can be matched to its message.
+   * Short PDFs come as page images and text together. Longer ones come as text, and the AI can open a page.
+   */
+  const collectFiles = async (project: string, news: Message[]): Promise<{ texts: string[]; images: { label: string; image: ImageContent }[] }> => {
+    const files = news.filter((m) => m.from && !m.deleted).flatMap((m) => m.files).slice(-MAX_FILES);
+    const texts: string[] = [];
+    const images: { label: string; image: ImageContent }[] = [];
+    const add = (label: string, data: Uint8Array, mimeType: string) => {
+      if (images.length < MAX_IMAGES) images.push({ label, image: { type: 'image', data: Buffer.from(data).toString('base64'), mimeType } });
+    };
+    for (const { id, name, mime, size } of files) {
+      const read = async () => (await interfaces.readFile(project, id))?.data;
+      if (/^image\/(png|jpeg|webp|gif)$/.test(mime)) {
+        const data = size < 5_000_000 ? await read() : undefined;
+        if (data) add(`${id} ${plain(name, 80)}`, data, mime); else texts.push(`${id} ${plain(name, 80)} is too large to look at.`);
+      } else if (mime === 'application/pdf') {
+        const pdf = await parts.media.pdf(id, read);
+        if (!pdf) { texts.push(`${id} ${plain(name, 80)} couldn't be read.`); continue; }
+        texts.push(pdfText(id, name, pdf, 6_000));
+        const scanned = pdf.text.every((text) => !text);
+        for (let page = 1; page <= pdf.pages && page <= SHORT_PDF && (pdf.pages <= SHORT_PDF || scanned); page++) {
+          const image = await parts.media.page(id, page, read);
+          if (image) add(`${id} page ${page} of ${pdf.pages}`, image, 'image/png');
+        }
+      }
+    }
+    return { texts, images };
   };
 
   /** The state shown in a run is out of date by the next one, so only the events themselves stay in the transcript. */

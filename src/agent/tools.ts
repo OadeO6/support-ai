@@ -4,10 +4,11 @@ import type { Board, IssuePatch } from '../board/index.ts';
 import type { Interface, Interfaces } from '../interfaces/index.ts';
 import { MEMORY_KINDS, type Knowledge } from '../knowledge/index.ts';
 import type { ProjectPeople } from '../projects/index.ts';
+import type { Media } from '../media/index.ts';
 import { Refused, type Change } from '../shared/change.ts';
 import { afterQuietHours, duration, shortTime, validTimeZone, type Clock } from '../shared/time.ts';
 import { SETTLED, type WakeUps } from '../wakeups/index.ts';
-import { issueView, messageLine, plain, type Looks } from './view.ts';
+import { issueView, messageLine, pdfText, plain, type Looks } from './view.ts';
 
 export type Links = { add(messageId: string, issue: number): void; of(messageId: string): number[] };
 
@@ -21,6 +22,7 @@ export type RunContext = {
   people: ProjectPeople;
   wakeups: WakeUps;
   clock: Clock;
+  media: Media;
   links: Links;
   look: Looks;
   /** Wake-ups and other events that started this run, as valid sources. */
@@ -123,7 +125,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
         return [`Issues:\n${issues.join('\n') || 'none'}`, `Messages:\n${messages.join('\n') || 'none'}`].join('\n\n');
       }),
     tool('open', 'Open one thing in full: an issue "#42", a message "m870" with those around it, a file "f12", a lesson "L7", or an instruction document by its path or playbook name.',
-      obj({ id: str() }), async ({ id }) => {
+      obj({ id: str(), page: opt(int({ minimum: 1, description: 'For a PDF: show this page as an image' })) }), async ({ id, page }) => {
         if (/^#?\d+$/.test(id)) {
           const number = Number(id.replace('#', ''));
           return `${issueText(run, number)}\n\nLog:\n${board.log(number).filter((e) => e.action !== 'memory').slice(-30).map((e) => `${shortTime(e.at, look.timeZone)} ${e.action}${e.field ? ` ${e.field}` : ''}: ${plain(JSON.stringify(e.before))} → ${plain(JSON.stringify(e.after), 300)} [${e.change.source ?? ''}${e.change.onWordOf ? `, on the word of ${e.change.onWordOf}` : ''}]`).join('\n')}`;
@@ -141,6 +143,15 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
           if (/^image\/(png|jpeg|webp|gif)$/.test(file.mime)) {
             if (!run.seesImages()) return `${file.name} is an image, and the AI model in use right now can't see images. Ask the person to type the details you need.`;
             return { content: [{ type: 'text', text: `${plain(file.name, 80)}:` }, { type: 'image', data: Buffer.from(data).toString('base64'), mimeType: file.mime }], details: undefined };
+          }
+          if (file.mime === 'application/pdf') {
+            const pdf = await run.media.pdf(file.id, async () => data);
+            if (!pdf) return `${plain(file.name, 80)} couldn't be read. Ask the person to send it again or type the details.`;
+            if (page === undefined) return pdfText(file.id, file.name, pdf, 20_000);
+            if (!run.seesImages()) return "The AI model in use right now can't see images. Use the text instead.";
+            const image = await run.media.page(file.id, page, async () => data);
+            if (!image) throw new Refused(`Page ${page} of ${file.id} couldn't be shown. It has ${pdf.pages} pages.`);
+            return { content: [{ type: 'text', text: `${file.id} page ${page} of ${pdf.pages}:` }, { type: 'image', data: Buffer.from(image).toString('base64'), mimeType: 'image/png' }], details: undefined };
           }
           if (/^text\//.test(file.mime)) return plain(Buffer.from(data).toString('utf8'), 12_000);
           return `${file.name} (${file.mime}) is saved for the team, but you can't read this kind of file yet.`;

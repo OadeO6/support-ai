@@ -8,6 +8,7 @@ import type { EngineOptions } from '../../src/agent/engine.ts';
 import { openApp } from '../../src/app.ts';
 import type { Change } from '../../src/shared/change.ts';
 import { ada, bola, fakeChat, lead, tunde } from '../helpers.ts';
+import { makePdf } from '../media/pdf.ts';
 
 const camp = Object.fromEntries((readdirSync('templates/camp', { recursive: true }) as string[]).filter((f) => f.endsWith('.md')).map((f) => [f, readFileSync(`templates/camp/${f}`, 'utf8')]));
 const use = (name: string, args: Parameters<typeof fauxToolCall>[1]) => fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' });
@@ -362,9 +363,30 @@ test('an image is shown to a model that can see it, and not kept in the conversa
   t.script((c) => { const m = c.messages.at(-1)!; parts = Array.isArray(m.content) ? m.content.map((p) => p.type) : []; return done(); }, (c) => { assert.ok(!everything(c).includes('"image"')); return done(); });
   await t.chat.say('g-support', ada, 'my receipt', { files: [{ name: 'receipt.jpg', mime: 'image/jpeg', read: async () => new Uint8Array([255, 216, 255]) }] });
   await t.settle();
-  assert.deepEqual(parts, ['text', 'image']);
+  assert.deepEqual(parts, ['text', 'text', 'image']);
   await t.chat.say('g-support', ada, 'did you see it?');
   await t.settle();
   assert.equal(t.app.engine.runs(t.project)[0]!.error, null);
+  await t.app.close();
+});
+
+test('a short PDF arrives as text and pictures together; a long one as text, with pages on request', async () => {
+  const t = await setup();
+  const pdf = (pages: string[]) => ({ files: [{ name: 'receipt.pdf', mime: 'application/pdf', read: async () => makePdf(pages) }] });
+  let shown = ''; let images = 0;
+  const look = (c: TranscriptContext) => { const m = c.messages.filter((x) => x.role === 'user').at(-1)!; shown = JSON.stringify(m.content); images = Array.isArray(m.content) ? m.content.filter((p) => p.type === 'image').length : 0; };
+  t.script((c) => { look(c); return done(); });
+  await t.chat.say('g-support', ada, 'my receipt', pdf(['Amount paid: 15000', 'Thank you']));
+  await t.settle();
+  assert.match(shown, /f1 receipt.pdf, 2 pages.*Amount paid: 15000/);
+  assert.equal(images, 2);
+
+  let opened = '';
+  t.script((c) => { look(c); return use('open', { id: 'f2', page: 7 }); }, (c) => { opened = JSON.stringify(c.messages.at(-1)!.content).slice(0, 200); return done(); });
+  await t.chat.say('g-support', ada, 'the list', pdf(Array.from({ length: 8 }, (_, i) => `Delegate ${i + 1}`)));
+  await t.settle();
+  assert.match(shown, /Delegate 8/);
+  assert.equal(images, 0);
+  assert.match(opened, /f2 page 7 of 8.*"type":"image"/);
   await t.app.close();
 });

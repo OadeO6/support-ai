@@ -1,6 +1,7 @@
 // Turns stored records into the short text the AI reads.
 import type { Issue, LogEntry } from '../board/index.ts';
 import type { Contact, Message } from '../interfaces/index.ts';
+import type { Pdf } from '../media/index.ts';
 import type { MemoryItem } from '../knowledge/index.ts';
 import type { People } from '../projects/index.ts';
 import { shortTime } from '../shared/time.ts';
@@ -36,6 +37,12 @@ export function messageLine(message: Message, look: Looks): string {
   ].join(' ');
   const body = message.deleted ? '[deleted]' : plain(withNames(message.text, look.contact));
   return `${parts.join(' ')}: ${[body, extra].filter(Boolean).join(' ')}`;
+}
+
+export function pdfText(id: string, name: string, pdf: Pdf, max: number): string {
+  const pages = pdf.text.map((text, i) => `page ${i + 1}: ${text ? plain(text, max) : '[no text, probably a scan]'}`).join('\n');
+  const shown = pages.length > max ? `${pages.slice(0, max)}… [cut. Open a page to see it]` : pages;
+  return `${id} ${plain(name, 80)}, ${pdf.pages} page${pdf.pages === 1 ? '' : 's'}. Its text:\n${shown}`;
 }
 
 const personName = (people: People, id: string) => { const p = people.get(id); return p ? `${plainName(p.name)} (${p.id})` : id; };
