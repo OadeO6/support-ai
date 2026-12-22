@@ -34,6 +34,7 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 - [x] [Learning](../product/learning.md) while working, after an issue is resolved, and nightly
 - [x] Asking for clarification, telling the team, and a yes for risky things
 - [x] A terminal for every project, where its admin talks to the bot
+- [x] A modern [command line](../architecture/command-line.md): menus, Tab completion, help, and making, switching and choosing a default project
 - [ ] Repeat the real-AI stories after the terminal change
 - [ ] Learning from an exported chat or a document
 

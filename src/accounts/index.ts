@@ -18,6 +18,10 @@ export interface Accounts {
   readonly stream: StreamFn;
   /** Models worth trying now, best first. Rested accounts come before ones that just failed. */
   candidates(needs: { images: boolean }): Model<Api>[];
+  /** The names in use, first choice first. */
+  order(): string[];
+  /** Changes the order for the next AI call on. */
+  use(order: string[]): void;
   failed(model: Model<Api>, message: string): Failure;
   worked(model: Model<Api>): void;
 }
@@ -34,12 +38,13 @@ export function pace(perMinute: number): () => Promise<void> {
 
 export function openAccounts(models: Models, order: string[], now: () => number = Date.now, turn?: () => Promise<void>): Accounts {
   const resting = new Map<string, number>();
-  const chosen = order.map((name) => {
+  const find = (names: string[]) => names.map((name) => {
     const slash = name.indexOf('/');
     const model = models.getModel(name.slice(0, slash), name.slice(slash + 1));
     if (!model) throw new Error(`Unknown AI model "${name}". Use provider/model.`);
     return model;
   });
+  let chosen = find(order);
   if (chosen.length === 0) throw new Error('No AI model is set.');
   return {
     models,
@@ -53,6 +58,8 @@ export function openAccounts(models: Models, order: string[], now: () => number 
       const list = usable.length > 0 ? usable : chosen;
       return list.filter((m) => (resting.get(m.provider) ?? 0) <= now());
     },
+    order: () => chosen.map((m) => `${m.provider}/${m.id}`),
+    use(names) { if (names.length > 0) chosen = find(names); },
     failed(model, message) {
       const kind = failureKind(message);
       resting.set(model.provider, now() + REST[kind]);

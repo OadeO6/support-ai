@@ -521,8 +521,8 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     },
     /** True while any chat is being looked at or is about to be. */
     busy: () => lookingBack || [...chats.values()].some((s) => s.running || s.timer !== undefined),
-    /** True only while the AI is working on a chat, not while waiting to try again. */
-    thinking: () => [...chats.values()].some((s) => s.running),
+    /** True only while the AI is working on this chat, not while waiting to try again. */
+    thinking: (chat: Interface) => state(chat).running,
     runs: store.runs,
   };
 }

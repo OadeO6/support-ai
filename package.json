@@ -9,8 +9,7 @@
   "scripts": {
     "login": "node src/cli/login.ts",
     "accounts": "node src/cli/accounts.ts",
-    "chat": "node src/cli/chat.ts",
-    "new": "node src/cli/chat.ts --new",
+    "support": "node src/cli/main.ts",
     "practice": "node tests/live/practice.ts",
     "try": "node src/cli/try.ts",
     "test": "node --test --test-force-exit --test-timeout=20000 --test-concurrency=4 \"tests/**/*.test.ts\"",
@@ -20,9 +19,11 @@
     "@earendil-works/pi-agent-core": "1.11.0",
     "@earendil-works/pi-ai": "1.11.0",
     "@earendil-works/pi-schema": "1.11.0",
+    "@earendil-works/pi-tui": "1.11.0",
     "@hono/node-server": "2.1.13",
     "@napi-rs/canvas": "1.2.1",
     "better-sqlite3": "13.2.0",
+    "commander": "15.1.0",
     "hono": "5.0.5",
     "htmx.org": "2.0.11",
     "unpdf": "3.1.0"
@@ -30,6 +31,7 @@
   "devDependencies": {
     "@types/better-sqlite3": "9.6.0",
     "@types/node": "24.19.5",
+    "@xterm/headless": "5.5.0",
     "typescript": "7.1.2"
   }
 }

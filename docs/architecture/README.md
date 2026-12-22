@@ -1,12 +1,13 @@
 # Architecture
 
-The intended design. Nothing is built yet.
+The design. What is built so far is in [where we are](../where-we-are.md).
 
 | File | Covers |
 |---|---|
 | [technical-base.md](technical-base.md) | Languages, libraries, database, hosting and code layout |
 | [modules.md](modules.md) | The separate parts and how they stay separate |
 | [engine.md](engine.md) | How the bot's main engine works, as built |
+| [command-line.md](command-line.md) | The `support` command and the terminal chat, as built |
 | [agent.md](agent.md) | Context, tools and skills |
 | [issue-board.md](issue-board.md) | How the board module works |
 | [memory.md](memory.md) | What it remembers and how it finds similar issues |

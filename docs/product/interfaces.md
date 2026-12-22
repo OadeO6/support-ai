@@ -30,7 +30,7 @@ An interface is a group or direct chat the bot is allowed to use.
 - Only there, and in the admin's own private chat, can the bot say what other chats know and what it did and why.
 - The bot doesn't choose it to reach the admin, because it is seen only when it is opened. It is used when nothing else works.
 
-How to open it is in [engine](../architecture/engine.md#the-terminal).
+How to open it is in [command line](../architecture/command-line.md).
 
 ## What is set for each one
 

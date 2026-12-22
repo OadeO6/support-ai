@@ -45,12 +45,7 @@ The design is in [learning](../product/learning.md), [playbooks](../product/play
 
 Every project's admin has a [terminal](../product/interfaces.md#the-terminal). This is the real system, not a test, and everything is kept in `data/`, outside git.
 
-| Command | What it does |
-|---|---|
-| `./support chat` | Opens the terminal. The first time, it asks a few questions and creates the project. With several projects, it asks which |
-| `./support chat camp` | Opens the terminal of the project called Camp |
-| `./support chat camp "what is still open?"` | Asks one thing |
-| `./support new` | Creates another project |
+The [command line](command-line.md) opens it: `support` on its own.
 
 - It has its own [adapter](chat-adapters.md). The same engine, memory and rules apply as in any chat.
 - In a private chat the bot always answers. In a group it may stay quiet.
@@ -63,7 +58,7 @@ It moves to the next account and carries on from the same step. If none work, it
 
 ## Trying it
 
-- `./support practice` lets you play Ada, the group lead or others in a made-up camp, and skip time. Nothing is kept.
-- `./support test` checks the code with a pretend AI.
-- `./support try` plays the [camp's examples](../../templates/camp/interfaces/support-group/examples.md) with a real AI, skipping the waiting. `./support try learn` plays the learning stories, which run over several days, and `./support try owner` the owner's questions. `./support try 4 5 --details` plays only those and shows each step. `--model provider/model` compares models.
-- Accounts are [connected](../providers/connecting.md) with `./support login`.
+- `support practice` lets you play Ada, the group lead or others in a made-up camp, and skip time. Nothing is kept.
+- `support test` checks the code with a pretend AI.
+- `support try` plays the [camp's examples](../../templates/camp/interfaces/support-group/examples.md) with a real AI, skipping the waiting. `support try learn` plays the learning stories, which run over several days, and `support try owner` the owner's questions. `support try 4 5 --details` plays only those and shows each step. `--model provider/model` compares models.
+- Accounts are [connected](../providers/connecting.md) with `support login`.
