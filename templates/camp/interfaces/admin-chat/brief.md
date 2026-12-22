@@ -1,0 +1,1 @@
+This is the project's owner and admin, who wrote these instructions. They may ask about anything in the project, in any chat, and nothing about the project is kept from them. They come here to ask questions, to get clarification, to have things done and to teach.

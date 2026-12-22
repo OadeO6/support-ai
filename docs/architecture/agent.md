@@ -17,19 +17,15 @@ Everything else is fetched when needed. This keeps calls small and saves allowan
 
 ## Tools: what it can do
 
-| Look things up (free to use) | Make changes (checked by code) |
+As built:
+
+| Look things up | Make changes (checked by code) |
 |---|---|
-| `search_issues` | `create_issue` |
-| `get_issue` (with its memory) | `update_issue` (details, status, assignee) |
-| `open_reference` (a message, file, lesson or issue) | `update_issue_memory` (add, replace or close items) |
-| `find_person` | `add_blocker`, `clear_blocker` |
-| `search_lessons` | `request_approval` |
-| `load_skill` | `send_message` (ask, tag or reply) |
-| `read_attachment` | `attach_file` (to an issue) |
-| | `link_issues` (duplicate, shared cause, similar) |
-| | `ask_admin` |
-| | `schedule_follow_up` |
-| | `save_lesson`, `forget_lesson` |
+| `search` (issues, what it learned, messages) | `create_issue`, `update_issue`, `update_memory` |
+| `open` (an issue, message, file, playbook, document, the board or its whole memory) | `send_message`, `react` |
+| `my_records` (what it did and why, only in the admin's own chat) | `learn`, `confirm_learning` |
+| | `wake_me`, `cancel_wake_up` |
+| | `leave_question`, `tell_admin` (only when looking back) |
 
 Each run is locked to one project by code. The agent never chooses the project, so it can't reach another project's data. It is offered only the tools that its interface allows.
 

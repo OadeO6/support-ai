@@ -13,4 +13,6 @@
 
 The record of what the bot saw, looked up, changed, sent and decided not to say, and the rule or lesson it named as the reason. Its answers come from this record.
 
+The admin can also ask the bot itself, in their own chat. It answers from the same records. The inspector is for a second opinion that isn't the bot judging itself.
+
 It is not the bot. It has its own conversation, and never writes in a project's groups.

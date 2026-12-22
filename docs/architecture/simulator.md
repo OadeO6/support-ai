@@ -6,7 +6,7 @@
 
 - It is a separate web app with its own users, groups and messages. The bot joins as one more phone number.
 - A test project links to simulator groups and chats exactly as a real project links to WhatsApp ones: some people are registered as team members, some groups as a support group, some private chats as interfaces.
-- It connects through its own [chat adapter](chat-adapters.md), so the bot can't tell the difference. It replaces the terminal chat for testing.
+- It connects through its own [chat adapter](chat-adapters.md), so the bot can't tell the difference. It replaces `./support practice` for testing. The owner's chat, `./support chat`, stays.
 - It can be opened only over Tailscale, because anyone who opens it can write as anyone.
 
 ## Identities

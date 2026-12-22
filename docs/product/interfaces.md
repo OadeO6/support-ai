@@ -17,7 +17,7 @@ An interface is a group or direct chat the bot is allowed to use.
 | Ticket support | Group | Submitters report issues. The bot asks for details |
 | Team | Admin group | Similar issues, follow-ups, corrections, teaching |
 | Tunde | Direct chat | Questions about issues Tunde is handling |
-| Project admin | Admin direct chat | Guidance when the bot is unsure |
+| Project admin | Admin direct chat, also from the terminal | Questions about anything, things to do, and guidance when the bot is unsure |
 
 ## What is set for each one
 

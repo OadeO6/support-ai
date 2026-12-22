@@ -175,9 +175,10 @@ export function openProjects(db: Db, { hasInterface }: { hasInterface: (projectI
     create({ name, botName }, creator) {
       if (!name.trim()) throw new Refused('Give the project a name.');
       if (!botName.trim()) throw new Refused('Give the bot a name.');
+      if (!creator.name.trim()) throw new Refused('Enter your name.');
       const id = db.transaction(() => {
         const { lastInsertRowid } = db.prepare("INSERT INTO projects (name, botName, state, createdAt) VALUES (?, ?, 'draft', ?)").run(name.trim(), botName.trim(), now());
-        db.prepare('INSERT INTO people (project, name, about, team, admin, userId) VALUES (?, ?, ?, 1, 1, ?)').run(lastInsertRowid, creator.name, creator.about, idOf('u', creator.id));
+        db.prepare('INSERT INTO people (project, name, about, team, admin, userId) VALUES (?, ?, ?, 1, 1, ?)').run(lastInsertRowid, creator.name.trim(), creator.about, creator.id === undefined ? null : idOf('u', creator.id));
         return `pr${lastInsertRowid}`;
       }).immediate();
       return must(id);

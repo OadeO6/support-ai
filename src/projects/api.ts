@@ -55,8 +55,8 @@ export interface Users {
 }
 
 export interface Projects {
-  /** The creator becomes the project's admin and its first person. */
-  create(project: { name: string; botName: string }, creator: User): Project;
+  /** The creator becomes the project's admin and its first person. Without an `id`, they can be linked to a dashboard user later. */
+  create(project: { name: string; botName: string }, creator: { id?: string; name: string; about: string }): Project;
   get(id: string): Project | undefined;
   list(): Project[];
   /** Projects this user is linked to as a person. */

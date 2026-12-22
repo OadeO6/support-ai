@@ -1,10 +1,12 @@
 // Plays the camp's examples with a real AI and reports what it did.
 //   ./support try                 the camp's examples
 //   ./support try learn           the learning stories
+//   ./support try owner           the owner asking from the terminal
 //   ./support try 4 5 101         only these
 //   ./support try learn --times 3 --model provider/model --details
 import { examples } from '../../tests/live/examples.ts';
 import { learning } from '../../tests/live/learning.ts';
+import { owner } from '../../tests/live/owner.ts';
 import { openWorld } from '../../tests/live/world.ts';
 import { pace } from '../accounts/index.ts';
 import { loadModels } from './config.ts';
@@ -19,7 +21,7 @@ const times = repeat >= 0 ? Number(args[repeat + 1]) : 1;
 const wanted = args.filter((a, i) => /^\d+$/.test(a) && !['--model', '--times'].includes(args[i - 1] ?? '')).map(Number);
 const { models, order, perMinute } = await loadModels(model);
 const turn = perMinute ? pace(perMinute) : undefined;
-const pool = wanted.length > 0 ? [...examples, ...learning].filter((e) => wanted.includes(e.id)) : args.includes('learn') ? learning : examples;
+const pool = wanted.length > 0 ? [...examples, ...learning, ...owner].filter((e) => wanted.includes(e.id)) : args.includes('learn') ? learning : args.includes('owner') ? owner : examples;
 const chosen = Array.from({ length: times }, () => pool).flat();
 
 let passed = 0; let total = 0; let cost = 0; let tokens = 0;

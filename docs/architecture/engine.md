@@ -41,13 +41,24 @@ The design is in [learning](../product/learning.md), [playbooks](../product/play
 | Notices end | They disappear at their end time |
 | Nothing is lost | Replaced items are kept, and can be put back |
 
+## The owner's chat
+
+`./support chat` is the owner's own way in to the real system, not a test. The first time, it asks for a name and creates the project. After that it carries on where it left off, and `./support chat "a question"` asks one thing.
+
+- It is a private chat like any other, on its own [adapter](chat-adapters.md), linked to the project's admin. The same engine, memory and rules apply.
+- In a private chat the bot always answers. In a group it may stay quiet.
+- Only in the admin's own chat can it read its records, to explain what it did and why, and what other chats know.
+- It can do what the admin asks: update issues, write in another chat, remember, remind. It can't change the instructions people wrote, and says where to change them.
+- The bot runs only while this window is open, until it [runs as a service](../todo/README.md#6-running-it-for-real). Reminders that came due while it was closed arrive when it is opened. Only one copy can run on the same data.
+- Everything is kept in `data/`, outside git.
+
 ## When the AI is unavailable
 
 It moves to the next account and carries on from the same step. If none work, it tells the project's alert chat once, stays silent elsewhere, tries again after 1, 5, 15 and then every 30 minutes, and says when it has caught up. No messages are lost.
 
 ## Trying it
 
-- `./support chat` lets you talk to it in the terminal as Ada, the group lead or others, skip time, see what it has learned with `/memory`, and ask why it did something.
+- `./support practice` lets you play Ada, the group lead or others in a made-up camp, and skip time. Nothing is kept.
 - `./support test` checks the code with a pretend AI.
-- `./support try` plays the [camp's examples](../../templates/camp/interfaces/support-group/examples.md) with a real AI, skipping the waiting. `./support try learn` plays the learning stories, which run over several days. `./support try 4 5 --details` plays only those and shows each step. `--model provider/model` compares models.
+- `./support try` plays the [camp's examples](../../templates/camp/interfaces/support-group/examples.md) with a real AI, skipping the waiting. `./support try learn` plays the learning stories, which run over several days, and `./support try owner` the owner's questions. `./support try 4 5 --details` plays only those and shows each step. `--model provider/model` compares models.
 - Accounts are [connected](../providers/connecting.md) with `./support login`.

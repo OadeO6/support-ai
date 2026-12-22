@@ -13,10 +13,10 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 
 | # | Part | Design | Build |
 |---|---|---|---|
-| 1 | Bot engine | Done | Built, with memory and learning. Tested with a real AI |
-| 2 | Simulator | Agreed in words. Screens needed | Not started. A terminal chat exists |
+| 1 | Bot engine | Done | Built, with memory, learning and the owner's chat in the terminal. Tested with a real AI |
+| 2 | Simulator | Agreed in words. Screens needed | Not started. A simple practice chat exists in the terminal |
 | 3 | Dashboard | Agreed in words. Screens needed | The board, accounts, projects and people work underneath. No pages |
-| 4 | Inspector | Agreed in words. Screen needed | What the bot did is recorded. No chat yet |
+| 4 | Inspector | Agreed in words. Screen needed | What the bot did is recorded, and the admin can ask the bot about it. No separate session yet |
 | 5 | WhatsApp connection | Mostly done | Not started |
 | 6 | Running it for real | To decide | Not started |
 | 7 | Going live with the camp | Draft instructions exist | Needs the team's input |
@@ -25,13 +25,15 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 ## 1. Bot engine: what is left
 
 - [x] Several people at once, Pidgin, stories over several days
-- [ ] Receipts and PDFs with a real AI, and real messages from the group
+- [x] A receipt PDF and a screenshot with a real AI
+- [ ] Real photos of receipts, and real messages from the group
 - [ ] A second AI account, so one limit doesn't stop the bot
 - [ ] Warn the team before the allowance runs out, not only after
 - [x] [Memory](../architecture/memory.md) for the project, interfaces, people and issues
 - [x] [Playbooks](../product/playbooks.md) the bot writes and improves
 - [x] [Learning](../product/learning.md) while working, after an issue is resolved, and nightly
 - [x] Asking for clarification, telling the team, and a yes for risky things
+- [x] The owner's own chat with the bot, in the terminal
 - [ ] Learning from an exported chat or a document
 
 ## 2. Simulator

@@ -11,6 +11,7 @@ An adapter is the connection to an app. An [interface](../product/interfaces.md)
 | **Telegram** | Groups and direct chats | See [telegram.md](../providers/telegram.md) |
 | **WhatsApp, normal number** | Our existing groups and direct chats | Unofficial, ban risk. See [whatsapp.md](../providers/whatsapp.md) |
 | **WhatsApp, official API** | Direct chats, if we get it set up | Groups of 8 at most. See [whatsapp.md](../providers/whatsapp.md) |
+| **Terminal** | The owner's private chat with the bot. Built | One person, no groups |
 | **Simulator** | Trying and testing the bot. See [simulator.md](simulator.md) | Not for real use |
 
 The two WhatsApp adapters are separate, because they connect in different ways, but share the code for things such as tags and formatting. Hermes does the same.

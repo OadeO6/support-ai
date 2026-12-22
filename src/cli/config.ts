@@ -7,6 +7,8 @@ import { fileLogins } from '../accounts/logins.ts';
 
 /** Keys, logins and the chosen models live outside the project folder, so they can't be saved with the code by accident. */
 export const PRIVATE = process.env.SUPPORT_PRIVATE || join(homedir(), '.config', 'support-assistant');
+/** The real system's database and files. Never saved with the code. */
+export const DATA = process.env.SUPPORT_DATA || join(import.meta.dirname, '..', '..', 'data');
 export const KEY_FILE = join(PRIVATE, 'env');
 const ORDER_FILE = join(PRIVATE, 'models.json');
 

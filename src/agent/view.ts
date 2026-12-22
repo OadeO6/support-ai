@@ -5,6 +5,7 @@ import type { Pdf } from '../media/index.ts';
 import type { Knowledge, MemoryItem, Place } from '../knowledge/index.ts';
 import type { People } from '../projects/index.ts';
 import { shortTime } from '../shared/time.ts';
+import type { Run } from './store.ts';
 
 /** Everything typed by people passes through here, so nobody can fake a line, a tag or someone's name. */
 export const plain = (text: string, max = 4000) => {
@@ -117,4 +118,15 @@ export function issueView(input: { issue: Issue; memory: MemoryItem[]; log: LogE
   if (input.files.length) lines.push(`files: ${input.files.map((f) => `${f.id} ${plain(f.name, 80)}`).join(', ')}`);
   if (input.referredBy.length) lines.push(`referred to by: ${input.referredBy.map((n) => `#${n}`).join(', ')}`);
   return lines.join('\n  ');
+}
+
+/** One earlier run, short enough to read several at once. */
+export function runText(run: Run, where: string, timeZone: string): string {
+  const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
+  const news = run.saw.match(/<new>\n([\s\S]*?)\n<\/new>/)?.[1] ?? run.saw;
+  return [
+    `${shortTime(run.startedAt, timeZone)}, ${where}`, `New to you:\n${cut(news, 1500)}`,
+    ...run.steps.map((s) => `- ${s.tool} ${cut(JSON.stringify(s.args), 400)}${s.refused ? ` REFUSED: ${cut(s.result, 200)}` : ''}`),
+    `Your note: ${cut(run.note, 600) || 'none'}${run.error ? ` Error: ${cut(run.error, 200)}` : ''}`,
+  ].join('\n');
 }

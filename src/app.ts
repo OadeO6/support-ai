@@ -1,4 +1,6 @@
 import type { Models } from '@earendil-works/pi-ai';
+import Database from 'better-sqlite3';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { openAccounts } from './accounts/index.ts';
 import { createEngine, type EngineOptions } from './agent/engine.ts';
@@ -8,6 +10,7 @@ import { interfacesSchema, openInterfaces, type Interfaces } from './interfaces/
 import { knowledgeSchema, openKnowledge, type Knowledge } from './knowledge/index.ts';
 import { openMedia } from './media/index.ts';
 import { openProjects, openUsers, projectsSchema } from './projects/index.ts';
+import { Refused } from './shared/change.ts';
 import { openDb } from './shared/db.ts';
 import { diskStore, memoryStore } from './shared/files.ts';
 import { realClock, type Clock } from './shared/time.ts';
@@ -15,8 +18,21 @@ import { openWakeUps, wakeupsSchema } from './wakeups/index.ts';
 
 export type AppOptions = { /** Leave out to keep everything in memory. */ dataFolder?: string; models: Models; modelOrder: string[]; /** Waits until another AI call may start. */ aiTurn?: () => Promise<void>; clock?: Clock; engine?: EngineOptions };
 
+/** Two copies on the same data would both answer everything. The system frees this lock by itself if the program crashes. */
+function claim(folder: string): () => void {
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const lock = new Database(join(folder, 'running.lock'), { timeout: 0 });
+  try { lock.exec('BEGIN EXCLUSIVE'); } catch (error) {
+    lock.close();
+    if ((error as { code?: string }).code !== 'SQLITE_BUSY') throw error;
+    throw new Refused('The bot is already running in another window. Use that one, or close it first.');
+  }
+  return () => { lock.close(); };
+}
+
 /** Puts the modules together. This is the only place that knows about all of them. */
 export function openApp({ dataFolder, models, modelOrder, aiTurn, clock = realClock, engine: engineOptions }: AppOptions) {
+  const release = dataFolder ? claim(dataFolder) : () => {};
   const db = openDb(dataFolder ? join(dataFolder, 'app.db') : ':memory:', [projectsSchema, interfacesSchema, boardSchema, knowledgeSchema, wakeupsSchema, agentSchema]);
   const users = openUsers(db);
   let interfaces: Interfaces;
@@ -43,6 +59,7 @@ export function openApp({ dataFolder, models, modelOrder, aiTurn, clock = realCl
       await engine.stop();
       await Promise.all(interfaces.adapters().map((adapter) => adapter.stop()));
       db.close();
+      release();
     },
   };
 }

@@ -11,7 +11,7 @@ import { lookBackOnIssue, lookBackOnDay, type LookBackParts } from './look-back.
 import { think } from './loop.ts';
 import { systemPrompt } from './prompt.ts';
 import type { Session, Store } from './store.ts';
-import { buildTools, confirmers, issueText, type RunContext } from './tools.ts';
+import { buildTools, chatWith, confirmers, issueText, type RunContext } from './tools.ts';
 import { droppedLine, issueLine, itemLine, messageLine, pdfText, plain, playbookText, who, type Looks } from './view.ts';
 
 /** Something other than a new message that the bot should look at. */
@@ -224,7 +224,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       if (material) {
         const context: RunContext = {
           project: id, chat: material.chat, interfaces, board: input.board, knowledge: input.knowledge, people: input.people, wakeups, clock, media: parts.media,
-          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, learned: [], toConfirm: [], toAdmin: [],
+          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
         };
         const thought = await think({
           accounts, candidates, thinking, maxSteps: maxSteps * 2, sessionId: `${id}-look-back`, system: material.system, history: [], tools: buildTools(context),
@@ -245,9 +245,12 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   /** The team always hears what the bot learned, because code sends it rather than trusting the AI to remember. */
   const tellTeam = async (project: string, context: RunContext) => {
     const knowledge = parts.knowledge(project);
-    const chat = interfaces.list(project).find((c) => c.slug === knowledge.timing('tell_learning'));
-    const { learned, toConfirm, toAdmin } = context;
+    const chats = interfaces.list(project);
+    const chat = chats.find((c) => c.slug === knowledge.timing('tell_learning')) ?? chats.find((c) => c.id === projects.get(project)?.alertsTo);
+    const { toConfirm, toAdmin } = context;
     const people = projects.people(project);
+    // In a private chat, the bot has just told that person itself.
+    const learned = chat?.kind === 'direct' && chat.id === context.chat.id && !context.lookingBack ? [] : context.learned;
     if (chat && learned.length > 0) {
       const text = learned.length === 1 ? `I've learned something: ${learned[0]!.tell} Tell me if that's wrong.` : `I've learned a few things:\n${learned.map((l) => `- ${l.tell}`).join('\n')}\nTell me if any of that is wrong.`;
       try {
@@ -258,7 +261,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     for (const { item, tell, by, source } of toConfirm) {
       // Asked in their own chat if they have one, otherwise where the team is.
       const [person] = confirmers(people, knowledge);
-      const own = person && interfaces.list(project).find((c) => c.kind === 'direct' && person.accounts?.some((a) => a.address === c.chat));
+      const own = person && chatWith(person, chats);
       const target = own ?? chat;
       if (!person || !target) { console.error(`[${project}] nobody could be asked about ${item}`); continue; }
       // Their own words are clearer than a summary, but what was said in a private chat stays there.
@@ -318,7 +321,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const context: RunContext = {
       project: id, chat, interfaces, board, knowledge, people, wakeups, clock, media: parts.media, links, look,
       events: new Set(triggers.map((t) => t.source).filter((source) => !source.startsWith('m'))),
-      seesImages: () => model?.input.includes('image') === true, lookingBack: false, learned: [], toConfirm: [], toAdmin: [],
+      seesImages: () => model?.input.includes('image') === true, lookingBack: false, records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
     };
     const saw = situation({ chat, news, triggers, board, knowledge, context, look, files: files.texts });
     const prompt: UserMessage = { role: 'user', content: [
@@ -514,6 +517,8 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     },
     /** True while any chat is being looked at or is about to be. */
     busy: () => lookingBack || [...chats.values()].some((s) => s.running || s.timer !== undefined),
+    /** True only while the AI is working on a chat, not while waiting to try again. */
+    thinking: () => [...chats.values()].some((s) => s.running),
     runs: store.runs,
   };
 }

@@ -3,12 +3,13 @@ import { arr, bool, int, obj, oneOf, opt, str, type Static } from '@earendil-wor
 import type { Board, IssuePatch } from '../board/index.ts';
 import type { Interface, Interfaces } from '../interfaces/index.ts';
 import { KINDS, type Knowledge, type NewItem, type Place } from '../knowledge/index.ts';
-import type { ProjectPeople } from '../projects/index.ts';
+import type { Person, ProjectPeople } from '../projects/index.ts';
 import type { Media } from '../media/index.ts';
 import { Refused, type Change } from '../shared/change.ts';
 import { afterQuietHours, duration, localTime, shortTime, validTimeZone, type Clock } from '../shared/time.ts';
 import { SETTLED, type WakeUps } from '../wakeups/index.ts';
-import { issueView, itemLine, messageLine, pdfText, plain, playbookText, type Looks } from './view.ts';
+import type { Run } from './store.ts';
+import { issueLine, issueView, itemLine, messageLine, pdfText, plain, playbookText, runText, type Looks } from './view.ts';
 
 export type Links = { add(messageId: string, issue: number): void; of(messageId: string): number[] };
 
@@ -30,6 +31,8 @@ export type RunContext = {
   seesImages: () => boolean;
   /** Looking back over finished work: only memory can change, and a finished issue may be the source. */
   lookingBack: boolean;
+  /** What the bot did in this project before, in any chat. Newest first. */
+  records: (limit: number) => Run[];
   /** What to tell the team it learned, and what to tell the admin about their instructions. The engine sends these. */
   learned: { item: string; tell: string }[];
   /** Risky things that need a yes. The engine asks for it, so it can't be forgotten. */
@@ -62,6 +65,10 @@ export function mayConfirm(personId: string | undefined, people: ProjectPeople, 
   return person.admin === true || named.includes(person.name.toLowerCase()) || named.includes(person.id);
 }
 export const confirmers = (people: ProjectPeople, knowledge: Knowledge) => people.list().filter((p) => mayConfirm(p.id, people, knowledge));
+/** A person's own registered chat, if they have one. */
+export const chatWith = (person: Person, chats: Interface[]) => chats.find((c) => c.kind === 'direct' && person.accounts?.some((a) => a.address === c.chat));
+/** Who a private chat is with. */
+export const personIn = (chat: Interface, people: Pick<ProjectPeople, 'list'>) => (chat.kind === 'direct' ? people.list().find((p) => chatWith(p, [chat])) : undefined);
 const issueNumber = int({ minimum: 1, description: 'The issue number' });
 const memoryItems = arr(obj({
   kind: oneOf([...KINDS.issue], { description: 'need: missing detail. have: known detail. conflict: things that disagree. ruling: a decision and who made it. tried: attempted and the result. person: how to treat them. ref: another issue or lesson. next: what should happen next. cause and fix: once solved.' }),
@@ -83,6 +90,11 @@ export function issueText(run: Pick<RunContext, 'board' | 'knowledge' | 'people'
 export function buildTools(run: RunContext): AgentTool<any>[] {
   const { project, chat, interfaces, board, knowledge, people, wakeups, clock, links, look } = run;
   let sentCount = 0;
+  /** The admin may see everything in their project. Elsewhere, what one chat knows stays in that chat. */
+  const withAdmin = !run.lookingBack && personIn(chat, people)?.admin === true;
+  const mayRead = (place: Place) => withAdmin || !place.startsWith('chat:') || place === `chat:${chat.id}`;
+  const chatName = (id: string) => (id === chat.id ? 'this chat' : interfaces.get(project, id)?.slug ?? 'a removed chat');
+  const placeName = (place: Place) => (place.startsWith('chat:') ? chatName(place.slice(5)) : place);
 
   /** Turns the source the AI names into a change record. Whose word it is comes from the stored message, never from the AI. */
   const changeFrom = (id: string): Change => {
@@ -112,7 +124,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     const known = [...knowledge.rules(chat.slug).map((r) => r.id), ...knowledge.playbooks().map((p) => p.name)];
     if (reason === 'request' || reason === 'judgement' || known.includes(reason)) return;
     const item = knowledge.item(reason);
-    if (item?.state === 'active' && (!item.place.startsWith('chat:') || item.place === `chat:${chat.id}`)) return;
+    if (item?.state === 'active' && mayRead(item.place)) return;
     if (item?.state === 'proposed' && asking) return;
     if (item?.state === 'proposed') throw new Refused(`${reason} is waiting for a yes, so it is not in effect yet.`);
     throw new Refused(`"${reason}" isn't one of the rules, playbooks or memory items here. Use one of: ${known.join(', ')}, a memory item's ID, request, judgement.`);
@@ -189,15 +201,30 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
         const numbers = [...new Set([...board.list({ text: words }).map((i) => i.number), ...knowledge.searchIssues(words, 6)])].slice(0, 6);
         const issues = numbers.map((n) => issueText(run, n));
         const messages = interfaces.search(project, words, 8).map((m) => messageLine(m, look));
-        // What a different chat knows stays in that chat.
-        const items = knowledge.searchItems(words, 12).filter((i) => !i.place.startsWith('chat:') || i.place === `chat:${chat.id}`);
-        return [`Issues:\n${issues.join('\n') || 'none'}`, `Learned:\n${items.map((i) => `${i.place.replace(/^chat:.*/, 'this chat')} ${itemLine(i, look.timeZone)}`).join('\n') || 'none'}`, `Messages:\n${messages.join('\n') || 'none'}`].join('\n\n');
+        const items = knowledge.searchItems(words, 12).filter((i) => mayRead(i.place));
+        return [`Issues:\n${issues.join('\n') || 'none'}`, `Learned:\n${items.map((i) => `${placeName(i.place)} ${itemLine(i, look.timeZone)}`).join('\n') || 'none'}`, `Messages:\n${messages.join('\n') || 'none'}`].join('\n\n');
       }),
-    tool('open', 'Open one thing in full: an issue "#42", a message "m870" with those around it, a file "f12", something you learned "k7" with what it replaced, a playbook by its name, or an instruction document by its path.',
+    tool('open', 'Open one thing in full: an issue "#42", a message "m870" with those around it, a file "f12", something you learned "k7" with what it replaced, a playbook by its name, or an instruction document by its path. "board" shows every open issue and those finished lately, and "memory" everything you have learned.',
       obj({ id: str(), page: opt(int({ minimum: 1, description: 'For a PDF: show this page as an image' })) }), async ({ id, page }) => {
         if (/^#?\d+$/.test(id)) {
           const number = Number(id.replace('#', ''));
           return `${issueText(run, number)}\n\nLog:\n${board.log(number).filter((e) => e.action !== 'memory').slice(-30).map((e) => `${shortTime(e.at, look.timeZone)} ${e.action}${e.field ? ` ${e.field}` : ''}: ${plain(JSON.stringify(e.before))} → ${plain(JSON.stringify(e.after), 300)} [${e.change.source ?? ''}${e.change.onWordOf ? `, on the word of ${e.change.onWordOf}` : ''}]`).join('\n')}`;
+        }
+        if (id === 'board') {
+          const all = board.list();
+          const finished = all.filter((i) => i.status === 'resolved' || i.status === 'closed').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+          const line = (i: (typeof all)[number]) => `${issueLine(i, people)} | opened ${shortTime(i.createdAt, look.timeZone)}, last change ${shortTime(i.updatedAt, look.timeZone)}`;
+          const still = all.filter((i) => !finished.includes(i));
+          return `Open, ${still.length}:\n${still.slice(0, 60).map(line).join('\n') || 'none'}\n\nFinished, ${finished.length}. The latest:\n${finished.slice(0, 30).map(line).join('\n') || 'none'}`;
+        }
+        if (id === 'memory') {
+          const part = (title: string, place: Place) => { const items = knowledge.items(place); return items.length ? [`${title}:`, ...items.map((i) => `  ${itemLine(i, look.timeZone)}`)] : []; };
+          return [
+            ...part('project', 'project'), ...knowledge.playbooks().map((p) => playbookText(p.name, knowledge, look.timeZone)),
+            ...interfaces.list(project).filter((c) => mayRead(`chat:${c.id}`)).flatMap((c) => part(`in ${chatName(c.id)}`, `chat:${c.id}`)),
+            ...people.list().flatMap((p) => part(`about ${p.name}`, `person:${p.id}`)),
+            ...(knowledge.waiting().length ? ['waiting for a yes, so not in effect:', ...knowledge.waiting().map((i) => `  ${placeName(i.place)} ${itemLine(i, look.timeZone)}`)] : []),
+          ].join('\n') || 'You have learned nothing yet.';
         }
         if (/^m\d+$/.test(id)) {
           const message = interfaces.message(project, id);
@@ -227,15 +254,28 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
         }
         if (/^k\d+$/.test(id)) {
           const item = knowledge.item(id);
-          if (!item || (item.place.startsWith('chat:') && item.place !== `chat:${chat.id}`)) throw new Refused(`There is nothing learned called ${id} here.`);
+          if (!item || !mayRead(item.place)) throw new Refused(`There is nothing learned called ${id} here.`);
           const older = knowledge.history(id);
-          return [`${item.place} ${itemLine(item, look.timeZone)}, ${item.state}`, ...(older.length ? [`It replaced:\n${older.map((o) => itemLine(o, look.timeZone)).join('\n')}`] : [])].join('\n');
+          return [`${placeName(item.place)} ${itemLine(item, look.timeZone)}, ${item.state}`, ...(older.length ? [`It replaced:\n${older.map((o) => itemLine(o, look.timeZone)).join('\n')}`] : [])].join('\n');
         }
         if (knowledge.playbooks().some((p) => p.name === id)) return playbookText(id, knowledge, look.timeZone);
         const content = knowledge.read(id);
         if (!content) return `There is nothing called "${id}" yet.`;
         return content;
       }),
+
+    tool('my_records', 'See exactly what you did before, in any chat, and why: what was new, each step, what was refused, and your private note. Use it whenever you are asked why you did or didn\'t do something, or what you have been doing.', obj({
+      about: opt(str({ description: 'Only records about this issue or message, such as "#42" or "m870"' })),
+      chat: opt(str({ description: 'Only records from this chat, by its short name' })),
+    }), ({ about, chat: slug }) => {
+      const only = slug === undefined ? undefined : chatBySlug(slug).id;
+      // The list of other open issues is shown every time, so being on it doesn't make a record about that issue.
+      const text = (r: Run) => `${r.saw.replace(/<other_open_issues>[\s\S]*?<\/other_open_issues>/, '')} ${JSON.stringify(r.steps)} ${r.note}`;
+      const word = about?.replace(/^(\d+)$/, '#$1');
+      const wanted = word && new RegExp(`${word.replace(/[^\w#]/g, '')}\\b${word.startsWith('#') ? `|"(issue|duplicate_of)":${word.slice(1)}\\b` : ''}`);
+      const found = run.records(400).filter((r) => (only ? r.interfaceId === only : wanted || r.interfaceId !== chat.id) && (!wanted || wanted.test(text(r)))).slice(0, 8);
+      return found.reverse().map((r) => runText(r, r.interfaceId === 'look-back' ? 'looking back over finished work' : `in ${chatName(r.interfaceId)}`, look.timeZone)).join('\n\n') || 'There are no records of that. You may not have been running, or it was never shown to you.';
+    }),
 
     tool('create_issue', 'Put a new issue on the board. Files in the message are attached automatically. Search first, unless you already know it is new.', obj({
       source, because,
@@ -345,7 +385,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       issue: opt(issueNumber),
       skip_if: opt(oneOf([...SETTLED], { description: 'When the wake-up is no longer needed: the issue is assigned, the details were given, or it is finished' })),
       repeat: opt(bool({ description: 'Repeat at the same interval. Only for lengths of time.' })),
-      urgent: opt(bool({ description: 'True to wake even in quiet hours' })),
+      urgent: opt(bool({ description: 'True to wake even in quiet hours, such as when someone asked to be reminded at a set time' })),
     }), (args) => {
       checkReason(args.because);
       if (args.issue !== undefined && !board.get(args.issue)) throw new Refused(`There is no issue #${args.issue}.`);
@@ -364,7 +404,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     }),
     tool('cancel_wake_up', 'Cancel a wake-up that is no longer needed.', obj({ id: str() }), ({ id }) => { wakeups.cancel(project, id); return 'Cancelled.'; }),
 
-    tool('learn', 'Keep something for future cases, or correct what you already know. Code tells the team about it, so don\'t announce it yourself.', obj({
+    tool('learn', 'Keep something for future cases, or correct what you already know. Code tells the team, so don\'t announce it in a group yourself.', obj({
       where: str({ description: '"playbook:<kind of issue>": how to handle that kind of issue. "project": true or done everywhere. "chat": only in this chat. "person:p3": about someone registered.' }),
       source: str({ description: `The message it came from, such as "m870"${run.lookingBack ? ', or the issue it was seen in, such as "#42"' : ''}` }),
       add: opt(arr(obj({
@@ -435,7 +475,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       const person = people.get(args.to);
       if (!person?.team) throw new Refused('Questions like this go to the team.');
       const chats = interfaces.list(project);
-      const own = chats.find((c) => c.kind === 'direct' && person.accounts?.some((a) => a.address === c.chat));
+      const own = chatWith(person, chats);
       const target = own ?? chats.find((c) => c.slug === knowledge.timing('tell_learning')) ?? chat;
       const timeZone = validTimeZone(knowledge.timing('time_zone', target.slug));
       const wake = wakeups.set({ project, interfaceId: target.id, issue: args.issue ?? null, due: afterQuietHours(clock.now(), knowledge.timing('quiet_hours', target.slug), timeZone), reason: `Looking back, you wanted to ask ${person.name} (${person.id}): ${args.question}`, skipIf: 'never' });
@@ -444,7 +484,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     tool('tell_admin', 'Tell the admin that something they wrote caused a mistake or is missing. You never change instructions yourself.', obj({
       rule: opt(str({ description: 'The rule or document, such as "S3"' })), problem: str({ description: 'What happened and what they could change, in one or two sentences' }),
     }), (args) => { run.toAdmin.push(`${args.rule ? `${args.rule}: ` : ''}${args.problem}`); return 'They will be told.'; }),
-  ].filter((t) => (run.lookingBack ? LOOKING_BACK : TAKING_PART).includes(t.name) || BOTH.includes(t.name));
+  ].filter((t) => (run.lookingBack ? LOOKING_BACK : TAKING_PART).includes(t.name) || BOTH.includes(t.name) || (withAdmin && t.name === 'my_records'));
 }
 
 const BOTH = ['search', 'open', 'update_memory', 'learn'];

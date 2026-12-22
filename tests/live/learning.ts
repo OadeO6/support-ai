@@ -195,7 +195,7 @@ export const learning: Example[] = [
   } },
   { id: 115, name: 'A busy day with many people at once', async play(w, check) {
     teach(w, 'playbook:missing_camp_id', { kind: 'when', text: 'Paid but has no camp ID' }, { kind: 'ask', key: 'payment_ref', text: 'Payment reference' });
-    await Promise.all([
+    const [toAda] = await Promise.all([
       w.say('ada', 'Good morning! I paid but no camp ID. Ada Obi, Ikeja'),
       w.say('grace', 'Good morning house. My roommate is a stranger, I want to stay with my sister. Grace Udo, Epe'),
       w.say('bola', 'Same here o, no camp ID, ref 55521. Bola Ade, Surulere'),
@@ -206,7 +206,8 @@ export const learning: Example[] = [
     const of = (name: string) => issues.find((i) => i.submitter.name === name);
     check('both missing IDs are the same kind', of('Ada')?.type === 'missing_camp_id' && of('Bola')?.type === 'missing_camp_id');
     check('the roommate is another kind', of('Grace')?.type !== 'missing_camp_id');
-    check('only Ada is asked for a reference', w.chat.sent.some((s) => s.message.tags.some((t) => t.name === 'Ada') && /ref/i.test(s.message.text)) && !w.chat.sent.some((s) => s.message.tags.some((t) => t.name === 'Bola') && /ref/i.test(s.message.text)));
+    // A tag or a reply: either way Ada is told about it.
+    check('only Ada is asked for a reference', w.chat.sent.some((s) => (s.message.replyTo === toAda || s.message.tags.some((t) => t.name === 'Ada')) && /ref/i.test(s.message.text)) && !w.chat.sent.some((s) => s.message.tags.some((t) => t.name === 'Bola') && /ref/i.test(s.message.text)));
     check('at most two messages', w.said().length <= 2);
   } },
   { id: 116, name: 'A full memory makes room for what matters', async play(w, check) {
