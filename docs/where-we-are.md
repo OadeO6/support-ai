@@ -15,6 +15,7 @@ Updated 2026-12-22. Read this first if you are picking the project up in a new s
 
 ## Important to know
 
+- **Remind the owner before shipping:** which AI accounts and models are allowed must be decided and enforced. Personal logins are for development only. See [legal](todo/legal.md#before-shipping-which-ai-accounts-and-models-are-allowed).
 - The camp is happening now, so speed matters.
 - Behaviour belongs in a project's [instruction set](product/instructions/README.md), not in code.
 - Everything must work with more than one chat app. WhatsApp comes first, through the [simulator](architecture/simulator.md).

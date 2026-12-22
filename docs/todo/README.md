@@ -83,6 +83,7 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 
 ## 7. Going live with the camp
 
+- [ ] **First:** decide and enforce [which AI accounts and models are allowed](legal.md#before-shipping-which-ai-accounts-and-models-are-allowed)
 - [ ] Instructions corrected by the admin, with real names
 - [ ] Past WhatsApp chats loaded, and open issues checked by the team
 - [ ] The real project created from the test one
