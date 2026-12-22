@@ -10,7 +10,7 @@ export function duration(text: string): number | undefined {
 }
 
 /** Minutes since midnight for '10pm', '7am', '22:00' or '7:30 am'. */
-function minuteOfDay(text: string): number | undefined {
+export function minuteOfDay(text: string): number | undefined {
   const match = text.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i);
   if (!match) return undefined;
   const half = match[3]?.toLowerCase();
@@ -19,7 +19,7 @@ function minuteOfDay(text: string): number | undefined {
   return hour < 24 && minute < 60 ? hour * 60 + minute : undefined;
 }
 
-function localMinute(at: Date, timeZone: string): number {
+export function localMinute(at: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(at);
   const part = (type: string) => Number(parts.find((p) => p.type === type)!.value);
   return part('hour') * 60 + part('minute');
@@ -44,3 +44,16 @@ export function validTimeZone(timeZone: string | undefined): string {
 /** 'Tue 22 Dec, 10:02', in the project's time zone. */
 export const shortTime = (at: string | Date, timeZone: string) =>
   new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(at));
+
+/** '2026-12-22', in the project's time zone. */
+export const localDate = (at: Date, timeZone: string) => new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short' }).format(at);
+
+/** Reads '2026-12-23T09:00' as a time in the project's own time zone. */
+export function localTime(value: string, timeZone: string): Date | undefined {
+  const match = value.trim().match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2})?(Z|[+-]\d{2}:\d{2})?$/);
+  if (!match) return undefined;
+  const asUtc = new Date(`${match[1]}T${match[2]}:00${match[3] ?? 'Z'}`);
+  if (match[3] || Number.isNaN(asUtc.getTime())) return Number.isNaN(asUtc.getTime()) ? undefined : asUtc;
+  const shown = new Date(`${new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'medium' }).format(asUtc).replace(' ', 'T')}Z`);
+  return new Date(asUtc.getTime() - (shown.getTime() - asUtc.getTime()));
+}

@@ -35,7 +35,7 @@ export const examples: Example[] = [
     check('one issue', w.issues().length === 1);
     check('the issue waits for the reference', /ref/i.test(w.issues()[0]?.waitingFor ?? ''));
     check('Ada is asked for it', asksFor(w.said(), /ref/i));
-    check('it will remember to ask next time', w.knowledge.lessons('support-group').some((l) => /ref/i.test(l.do)));
+    check('it will remember to ask next time', [...w.knowledge.items('project'), ...w.knowledge.playbooks().flatMap((b) => w.knowledge.items(`playbook:${b.name}`))].some((i) => /ref/i.test(i.text)));
   } },
   { id: 4, name: 'She keeps asking without giving it', async play(w, check) {
     await leadWantsReference(w);

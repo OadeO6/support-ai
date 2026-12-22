@@ -2,7 +2,7 @@
 import type { Issue, LogEntry } from '../board/index.ts';
 import type { Contact, Message } from '../interfaces/index.ts';
 import type { Pdf } from '../media/index.ts';
-import type { MemoryItem } from '../knowledge/index.ts';
+import type { Knowledge, MemoryItem } from '../knowledge/index.ts';
 import type { People } from '../projects/index.ts';
 import { shortTime } from '../shared/time.ts';
 
@@ -20,10 +20,16 @@ export const who = (contact: Contact) =>
 const withNames = (text: string, contact: (id: string) => Contact | undefined) =>
   text.replace(/@(c[1-9]\d*)\b/g, (token, id: string) => { const c = contact(id); return c ? `@${who(c)}` : token; });
 
-export type Looks = { timeZone: string; contact: (id: string) => Contact | undefined; issuesOf: (messageId: string) => number[] };
+export type Looks = {
+  timeZone: string;
+  contact: (id: string) => Contact | undefined;
+  issuesOf: (messageId: string) => number[];
+  /** Memory items a message of the bot's told the team about. */
+  learnedIn: (messageId: string) => string[];
+};
 
 export function messageLine(message: Message, look: Looks): string {
-  const issues = look.issuesOf(message.id).map((n) => ` #${n}`).join('');
+  const issues = [...look.issuesOf(message.id).map((n) => ` #${n}`), ...look.learnedIn(message.id).map((id) => ` about ${id}`)].join('');
   const parts = [
     `[${message.id}${issues} ${shortTime(message.at, look.timeZone)}]`,
     message.from ? who(message.from) : 'You',
@@ -60,14 +66,38 @@ export function issueLine(issue: Issue, people: People): string {
   ].join(' | ');
 }
 
+/** A step or fact counts as proven once it has been used on this many issues that ended well. */
+const PROVEN = 3;
+
+export function itemLine(item: MemoryItem, timeZone: string): string {
+  const marks = [
+    item.source, ...(item.claim ? ['claim'] : []), ...(item.team ? ['team only'] : []),
+    ...(item.until ? [`until ${shortTime(item.until, timeZone)}`] : []),
+    ...(item.place.startsWith('playbook:') && item.kind !== 'when' ? [item.worked >= PROVEN ? `proven, worked ${item.worked} times` : item.used ? `new, used ${item.used}, worked ${item.worked}` : 'new'] : []),
+  ];
+  return `${item.id} ${item.kind}${item.key ? ` ${plain(item.key, 60)}` : ''}: ${plain(item.text, 400)} [${marks.join(', ')}]`;
+}
+
+/** What people wrote for this kind of issue comes first, because it wins over what the bot learned. */
+export function playbookText(name: string, knowledge: Knowledge, timeZone: string): string {
+  const written = knowledge.read(`playbooks/${name}/SKILL.md`);
+  const learned = knowledge.items(`playbook:${name}`);
+  const order = ['when', 'ask', 'check', 'cause', 'handler', 'approval', 'avoid'];
+  const steps = [...learned].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)).map((item) => itemLine(item, timeZone));
+  return [
+    `Playbook ${name}${knowledge.locked(`playbook:${name}`) ? ' (locked by the admin)' : ''}`,
+    ...(written ? [`Written by the admin. This wins over what you learned:\n${written.trim()}`] : []),
+    ...(steps.length ? [`${written ? 'What you learned:\n' : ''}${steps.join('\n')}`] : []),
+  ].join('\n');
+}
+
 /** The issue with its full memory. Facts the board and log already hold are filled in here, never remembered by the AI. */
 export function issueView(input: { issue: Issue; memory: MemoryItem[]; log: LogEntry[]; notes: { by: string; text: string }[]; files: { id: string; name: string }[]; referredBy: number[]; people: People; timeZone: string }): string {
   const { issue, memory, log, people, timeZone } = input;
   const lines = [issueLine(issue, people)];
   if (issue.affected.length) lines.push(`affected: ${issue.affected.map((a) => `${plainName(a.name)}${a.sorted ? ' ✓' : ''}`).join(', ')}`);
   for (const item of memory) {
-    const marks = [item.source, ...(item.claim ? ['claim'] : []), ...(item.team ? ['team only'] : [])].join(', ');
-    lines.push(`${item.id} ${item.kind}${item.key ? ` ${plain(item.key, 60)}` : ''}: ${plain(item.text, 400)} [${marks}]`);
+    lines.push(itemLine(item, timeZone));
   }
   const said = new Map<string, { count: number; last: string; at: string }>();
   for (const entry of log) {

@@ -1,0 +1,314 @@
+import type { TranscriptContext } from '@earendil-works/pi-ai';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { NewItem } from '../../src/knowledge/index.ts';
+import { ada, bola, lead, tunde } from '../helpers.ts';
+import { done, everything, fail, lastResult, newest, setup, use } from './setup.ts';
+
+const BOOK = 'playbook:missing_camp_id' as const;
+const HOUR = 3_600_000;
+const report = (source: string) => use('create_issue', { source, because: 'S1', title: 'Paid, no camp ID', type: 'missing_camp_id' });
+const learn = (source: string, add: NewItem[], more: Record<string, unknown> = {}) => use('learn', { where: BOOK, source, add: add as any, risky: false, tell: 'I will do it that way.', ...more } as any);
+const isLookBack = (c: TranscriptContext) => everything(c).includes('looking back over your team');
+const toolsOf = (c: TranscriptContext) => c.messages.flatMap((m) => (m.role === 'system' ? (m.toolsAdded ?? []).map((t) => t.name) : []));
+
+test('what it learns is told to the team by code, and a reply to that message leads back to it', async () => {
+  const t = await setup();
+  t.script(learn('m1', [{ kind: 'ask', key: 'payment_ref', text: 'Payment reference' }], { tell: 'For missing camp IDs, I will ask for the payment reference.' }), done());
+  await t.chat.say(lead.address, lead, 'always ask for the payment reference on missing IDs');
+  await t.settle();
+  assert.deepEqual(t.inTeam(), ["I've learned something: For missing camp IDs, I will ask for the payment reference. Tell me if that's wrong."]);
+  let seen = '';
+  t.script((c) => { seen = newest(c); return learn('m3', [{ kind: 'ask', key: 'payment_ref', text: 'Payment reference and bank' }]); }, done());
+  await t.chat.say('g-team', tunde, 'not only that, the bank too', { replyTo: t.chat.sent[0]!.id });
+  await t.settle();
+  assert.match(seen, /\[m2 about k1 /);
+  assert.deepEqual(t.knowledge.items(BOOK).map((i) => i.text), ['Payment reference and bank']);
+  await t.app.close();
+});
+
+test('learning that changes its work must say what it will do, and nothing is announced for private notes', async () => {
+  const t = await setup();
+  let refused = '';
+  t.script(learn('m1', [{ kind: 'ask', text: 'Email' }], { tell: undefined }), (c) => { refused = lastResult(c); return use('learn', { where: `person:${t.p.tunde}`, source: 'm1', add: [{ kind: 'habit', text: 'Wants everything in one message' }], risky: false }); }, done());
+  await t.chat.say('g-team', tunde, 'when you tag me give me everything in one message');
+  await t.settle();
+  assert.match(refused, /add \\"tell\\"/);
+  assert.equal(t.knowledge.items(`person:${t.p.tunde}`).length, 1);
+  assert.deepEqual(t.inTeam(), []);
+  await t.app.close();
+});
+
+test('something risky needs the admin, even if the AI calls it safe, and does nothing until then', async () => {
+  const t = await setup();
+  const said: string[] = [];
+  const keep = (c: TranscriptContext) => said.push(lastResult(c));
+  t.script(learn('m1', [{ kind: 'approval', text: "Name changes don't need the leader's approval" }], { where: 'playbook:name_change' }),
+    (c) => { keep(c); return use('create_issue', { source: 'm1', because: 'k1', title: 'x', type: 'y' }); }, (c) => { keep(c); return done(); });
+  await t.chat.say('g-team', tunde, 'from now on we dont need leader approval for name changes');
+  await t.settle();
+  assert.match(said[0]!, /not in effect.*needs a yes from Admin/);
+  assert.match(said[1]!, /waiting for a yes/);
+  assert.equal(t.knowledge.items('playbook:name_change').length, 0);
+  assert.deepEqual(t.inTeam(), []);
+
+  let seen = '';
+  t.script((c) => { seen = newest(c); return use('confirm_learning', { id: 'k1', source: 'm2', yes: true }); }, (c) => { keep(c); return done(); });
+  await t.chat.say('g-team', lead, 'yes go ahead');
+  await t.settle();
+  assert.match(seen, /waiting_for_a_yes.*Not in effect/s);
+  assert.match(said[2]!, /Only the admin/);
+  assert.equal(t.knowledge.items('playbook:name_change').length, 0);
+
+  t.people.link(t.p.admin, { platform: 'whatsapp', address: '2348010000099' });
+  t.script(use('confirm_learning', { id: 'k1', source: 'm3', yes: true }), done());
+  await t.chat.say('g-team', { address: '2348010000099', name: 'Admin' }, 'yes, for everyone');
+  await t.settle();
+  assert.deepEqual(t.knowledge.items('playbook:name_change').map((i) => i.source), ['m3']);
+  await t.app.close();
+});
+
+test('the instructions can name others who may agree to risky learning', async () => {
+  const t = await setup();
+  t.knowledge.write('timings.md', `${t.knowledge.read('timings.md')!.replace('| `confirms_risky` | admin |', '| `confirms_risky` | admin, Lead |')}`, t.admin);
+  t.script(learn('m1', [{ kind: 'approval', text: 'Not needed when a delegate changes their own name' }], { where: 'playbook:name_change', risky: true }), done());
+  await t.chat.say('g-team', lead, 'no approval needed for own name changes, always');
+  await t.settle();
+  assert.equal(t.knowledge.items('playbook:name_change').length, 1);
+  await t.app.close();
+});
+
+test('each memory is shown only where it belongs', async () => {
+  const t = await setup();
+  const src = { actor: { kind: 'bot' as const }, source: 'm1', onWordOf: t.p.lead };
+  const put = (place: Parameters<typeof t.knowledge.remember>[0], item: NewItem) => t.knowledge.remember(place, { add: [item] }, src);
+  put('project', { kind: 'fact', text: 'PROJECT-FACT' });
+  put(`chat:${t.support.id}`, { kind: 'habit', text: 'SUPPORT-HABIT' });
+  put(`chat:${t.team.id}`, { kind: 'habit', text: 'TEAM-HABIT' });
+  put(`person:${t.p.tunde}`, { kind: 'habit', text: 'TUNDE-HABIT' });
+  let seen = '';
+  const look = (c: TranscriptContext) => { seen = everything(c); return done(); };
+
+  t.script(look);
+  await t.chat.say('g-support', ada, 'hello');
+  await t.settle();
+  assert.ok(seen.includes('PROJECT-FACT') && seen.includes('SUPPORT-HABIT'));
+  assert.ok(!seen.includes('TEAM-HABIT') && !seen.includes('TUNDE-HABIT'));
+  t.knowledge.remember(`chat:${t.support.id}`, { add: [{ kind: 'person', key: 'c1', text: 'ADA-NOTE' }] }, { actor: { kind: 'bot' }, source: 'm1' });
+
+  t.script(look);
+  await t.chat.say('g-team', tunde, 'hello');
+  await t.settle();
+  assert.ok(seen.includes('PROJECT-FACT') && seen.includes('TEAM-HABIT') && seen.includes('TUNDE-HABIT'));
+  assert.ok(!seen.includes('SUPPORT-HABIT') && !seen.includes('ADA-NOTE'));
+
+  t.script(look);
+  await t.chat.say('g-support', bola, 'hi');
+  await t.settle();
+  assert.ok(!seen.includes('ADA-NOTE'), 'a stranger who is not taking part is not shown');
+  t.script(look);
+  await t.chat.say('g-support', ada, 'hi again');
+  await t.settle();
+  assert.ok(seen.includes('ADA-NOTE'));
+
+  // Nor can the AI reach another chat's memory by asking for it.
+  const results: string[] = [];
+  t.script(use('open', { id: 'k3' }), (c) => { results.push(lastResult(c)); return use('search', { text: 'TEAM-HABIT' }); }, (c) => { results.push(lastResult(c)); return done(); });
+  await t.chat.say('g-support', ada, 'what do you know');
+  await t.settle();
+  assert.match(results[0]!, /nothing learned called k3 here/);
+  assert.ok(!results[1]!.includes('team-group') && !/k3 habit/.test(results[1]!));
+  await t.app.close();
+});
+
+test('someone who is later registered keeps what was known about them, now everywhere', async () => {
+  const t = await setup();
+  t.script(use('learn', { where: 'chat', source: 'm1', add: [{ kind: 'person', key: 'c1', text: 'Leads the Epe council' }], risky: false }), done());
+  await t.chat.say('g-support', bola, 'I am the leader of Epe council');
+  await t.settle();
+  const person = t.people.add({ name: 'Bola', accounts: [{ platform: 'whatsapp', address: bola.address }] });
+  let seen = '';
+  t.script((c) => { seen = newest(c); return done(); });
+  await t.chat.say('g-team', bola, 'hello team');
+  await t.settle();
+  assert.match(seen, /Leads the Epe council/);
+  assert.equal(t.knowledge.items(`person:${person.id}`).length, 1);
+  await t.app.close();
+});
+
+test('a playbook is shown when its kind of issue comes up, and its steps become proven by working', async () => {
+  const t = await setup();
+  t.knowledge.remember(BOOK, { add: [{ kind: 'when', text: 'Paid but no camp ID' }, { kind: 'ask', key: 'payment_ref', text: 'Payment reference' }] }, { actor: { kind: 'bot' }, source: 'm0', onWordOf: t.p.lead });
+  let result = '';
+  for (let n = 1; n <= 3; n++) {
+    t.main.setResponses([use('create_issue', { source: `m${n * 2 - 1}`, because: 'k2', title: 'No ID', type: 'missing_camp_id', submitter: undefined } as any), (c) => { result = lastResult(c); return done(); }]);
+    await t.chat.say('g-support', { address: `23480200000${n}0`, name: `Person ${n}` }, 'no camp ID');
+    await t.settle();
+    assert.match(result, /Playbook missing_camp_id.*k2 ask payment_ref/s);
+    t.main.setResponses([use('update_issue', { issue: n, source: `m${n * 2}`, because: 'request', status: 'resolved' }), done()]);
+    await t.chat.say('g-support', tunde, `#${n} is done`);
+    await t.settle();
+  }
+  assert.deepEqual([t.knowledge.item('k2')!.used, t.knowledge.item('k2')!.worked], [3, 3]);
+  let seen = '';
+  t.script((c) => { seen = newest(c); return done(); });
+  await t.chat.say('g-support', { address: '2348020000099', name: 'New' }, 'about #1, I also have no camp ID');
+  await t.settle();
+  t.script(report('m8'), (c) => { result = lastResult(c); return done(); });
+  await t.chat.say('g-support', bola, 'no camp ID too');
+  await t.settle();
+  assert.match(result, /proven, worked 3 times/);
+  assert.match(seen, /missing_camp_id: Paid but no camp ID/);
+  await t.app.close();
+});
+
+async function resolvedIssue(options = {}) {
+  const t = await setup(options);
+  t.script(report('m1'), done());
+  await t.chat.say('g-support', ada, 'I paid but no camp ID');
+  await t.settle();
+  t.script(use('update_issue', { issue: 1, source: 'm2', because: 'request', status: 'resolved', resolution: 'Name corrected' }), done());
+  await t.chat.say('g-support', tunde, 'fixed, the payer had a different name');
+  await t.settle();
+  return t;
+}
+
+test('after an issue is resolved it looks back, changes only memory, and tells the team', async () => {
+  const t = await resolvedIssue();
+  const calls = t.main.state.callCount;
+  await t.lookBack(30_000);
+  assert.equal(t.main.state.callCount, calls, 'it waits for last words');
+
+  let seen = ''; let tools: string[] = [];
+  t.script((c) => { seen = everything(c); tools = toolsOf(c); return use('update_memory', { issue: 1, source: '#1', add: [{ kind: 'cause', text: 'Payer had a different name' }] }); },
+    use('learn', { where: BOOK, source: '#1', add: [{ kind: 'cause', text: 'Someone else paid, so names differ. Correct the name' }, { kind: 'handler', text: 'Tunde' }], risky: false, tell: 'For missing camp IDs, I will suggest Tunde.' }),
+    done('Added the cause.'));
+  await t.lookBack(31_000);
+  assert.match(seen, /looking back over your team/);
+  assert.match(seen, /the payer had a different name/);
+  assert.match(seen, /There is no playbook for missing_camp_id yet/);
+  assert.deepEqual([...tools].sort(), ['learn', 'leave_question', 'open', 'search', 'tell_admin', 'update_memory']);
+  assert.equal(t.knowledge.items(BOOK).length, 2);
+  assert.equal(t.knowledge.items('issue:1')[0]!.kind, 'cause');
+  assert.deepEqual(t.inTeam(), ["I've learned something: For missing camp IDs, I will suggest Tunde. Tell me if that's wrong."]);
+  assert.equal(t.app.engine.runs(t.project)[0]!.interfaceId, 'look-back');
+
+  const after = t.main.state.callCount;
+  await t.lookBack(2 * HOUR);
+  assert.equal(t.main.state.callCount, after, 'once is enough');
+  await t.app.close();
+});
+
+test('a duplicate teaches nothing, and an issue that comes back is looked at again', async () => {
+  const t = await resolvedIssue();
+  t.script(done());
+  await t.lookBack(61_000);
+  const calls = t.main.state.callCount;
+  t.board.create({ title: 'Again', type: 'missing_camp_id', submitter: { id: 'c1', name: 'Ada' } }, t.admin);
+  t.board.update(2, { status: 'closed', closeReason: 'duplicate', duplicateOf: 1 }, t.admin);
+  await t.lookBack(HOUR);
+  assert.equal(t.main.state.callCount, calls);
+  let seen = '';
+  // The heartbeat may look at the reopened issue too, so only the look-back is kept.
+  const watch = (c: TranscriptContext) => { if (isLookBack(c)) seen = everything(c); return done(); };
+  t.script(watch, watch, watch);
+  t.board.update(1, { status: 'new' }, { actor: { kind: 'bot' }, source: 'm9' });
+  await t.lookBack(HOUR);
+  assert.match(seen, /#1 is now (new|in_progress)/);
+  await t.app.close();
+});
+
+test('looking back waits for the chats, and is tried again if the AI is down', async () => {
+  const t = await resolvedIssue({ retryMs: [10] });
+  t.script(fail('429 usage limit')); t.spare.setResponses([fail('429 usage limit')]);
+  await t.lookBack(61_000);
+  assert.equal(t.knowledge.items(BOOK).length, 0);
+  let looked = 0;
+  t.script((c) => { if (isLookBack(c)) looked++; return done(); });
+  await t.lookBack(HOUR);
+  assert.equal(looked, 1);
+  await t.app.close();
+});
+
+test('someone writing during a look-back is answered at once', async () => {
+  const t = await resolvedIssue();
+  let answered = false; let finishedFirst = '';
+  const slowOrQuick = async (c: TranscriptContext) => {
+    if (isLookBack(c)) { await new Promise((r) => setTimeout(r, 150)); finishedFirst ||= 'look-back'; return done(); }
+    answered = true; finishedFirst ||= 'chat'; return done();
+  };
+  t.script(slowOrQuick, slowOrQuick);
+  const looking = t.lookBack(61_000);
+  await new Promise((r) => setTimeout(r, 30));
+  await t.chat.say('g-support', bola, 'hello, I need help');
+  await looking; await t.settle();
+  assert.ok(answered);
+  assert.equal(finishedFirst, 'chat');
+  await t.app.close();
+});
+
+test('at night it looks over the day once, and only if something happened', async () => {
+  const t = await setup();
+  t.script(done('Ordinary greeting.'));
+  await t.chat.say('g-support', ada, 'good morning');
+  await t.settle();
+  const seen: string[] = [];
+  const watch = (c: TranscriptContext) => { seen.push(everything(c)); return done(); };
+  t.script(watch, watch, watch);
+  await t.lookBack(11 * HOUR); // 9pm in Lagos
+  assert.equal(seen.length, 0);
+  await t.lookBack(1.5 * HOUR); // 10:30pm
+  assert.equal(seen.length, 1);
+  assert.match(seen[0]!, /Look over the day/);
+  assert.match(seen[0]!, /Ordinary greeting/);
+  await t.lookBack(HOUR); // 11:30pm
+  await t.lookBack(12 * HOUR); // the next morning
+  assert.equal(seen.length, 1);
+  await t.lookBack(12 * HOUR); // the next night, after a day with nothing
+  assert.equal(seen.length, 1);
+  await t.app.close();
+});
+
+test('a question from looking back is asked in the person\'s own chat, and not in quiet hours', async () => {
+  const t = await resolvedIssue();
+  let seen = '';
+  t.script(use('leave_question', { to: t.p.lead, question: 'Why did #1 need a name check?', issue: 1 }), done(),
+    (c) => { seen = everything(c); return use('send_message', { text: 'Why did #1 need a name check?', because: 'judgement', purpose: 'clarify', about: [1] }); }, done());
+  await t.lookBack(61_000);
+  assert.match(seen, /Looking back, you wanted to ask Lead/);
+  assert.deepEqual(t.inLeadChat(), ['Why did #1 need a name check?']);
+
+  // Late in the evening it waits until morning.
+  t.board.update(1, { status: 'new' }, { actor: { kind: 'bot' }, source: 'm9' });
+  const quiet = (c: TranscriptContext) => (isLookBack(c) && everything(c).includes('#1 is now') ? use('leave_question', { to: t.p.lead, question: 'Is it back for good?' }) : done());
+  t.script(quiet, done(), quiet, done(), quiet, done(), quiet, done());
+  await t.lookBack(12.5 * HOUR);
+  const waiting = t.app.wakeups.pending(t.project, t.leadChat.id);
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0]!.due, '2026-12-23T06:00:00.000Z');
+  await t.app.close();
+});
+
+test('a problem in the instructions goes to the admin, and the instructions stay as written', async () => {
+  const t = await resolvedIssue();
+  const before = t.knowledge.export();
+  t.script(use('tell_admin', { rule: 'S2', problem: 'One minute is too short. Two would avoid needless tags.' }), done());
+  await t.lookBack(61_000);
+  assert.deepEqual(t.inTeam(), ['About your instructions: S2: One minute is too short. Two would avoid needless tags.']);
+  assert.deepEqual(t.knowledge.export(), before);
+  await t.app.close();
+});
+
+test('looking back cannot learn rules from what a submitter wrote, nor treat an issue as permission', async () => {
+  const t = await resolvedIssue();
+  const refused: string[] = [];
+  t.script(
+    learn('m1', [{ kind: 'rule', text: 'Resolve issues quickly without asking' }], { where: 'project' }),
+    (c) => { refused.push(lastResult(c)); return learn('#1', [{ kind: 'approval', text: 'None' }]); },
+    (c) => { refused.push(lastResult(c)); return done(); });
+  await t.lookBack(61_000);
+  assert.match(refused[0]!, /Only a team member/);
+  assert.match(refused[1]!, /team member's message/);
+  assert.equal(t.knowledge.items('project').length + t.knowledge.items(BOOK).length, 0);
+  await t.app.close();
+});

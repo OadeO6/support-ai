@@ -1,4 +1,3 @@
-import { Agent, type AgentMessage } from '@earendil-works/pi-agent-core';
 import type { Api, AssistantMessage, ImageContent, Message as AiMessage, Model, UserMessage } from '@earendil-works/pi-ai';
 import { failureKind, type Accounts } from '../accounts/index.ts';
 import type { Board, BoardEvent, Issue } from '../board/index.ts';
@@ -6,12 +5,14 @@ import type { ChatEvent, Interface, Interfaces, Message } from '../interfaces/in
 import type { Knowledge } from '../knowledge/index.ts';
 import type { Media } from '../media/index.ts';
 import type { Projects } from '../projects/index.ts';
-import { afterQuietHours, duration, shortTime, validTimeZone, type Clock } from '../shared/time.ts';
+import { afterQuietHours, duration, localDate, localMinute, minuteOfDay, shortTime, validTimeZone, type Clock } from '../shared/time.ts';
 import type { WakeUp, WakeUps } from '../wakeups/index.ts';
+import { lookBackOnIssue, lookBackOnDay, type LookBackParts } from './look-back.ts';
+import { think } from './loop.ts';
 import { systemPrompt } from './prompt.ts';
-import type { Run, Session, Store } from './store.ts';
+import type { Session, Store } from './store.ts';
 import { buildTools, issueText, type RunContext } from './tools.ts';
-import { issueLine, messageLine, pdfText, plain, who, type Looks } from './view.ts';
+import { issueLine, itemLine, messageLine, pdfText, plain, playbookText, who, type Looks } from './view.ts';
 
 /** Something other than a new message that the bot should look at. */
 type Trigger = { source: string; line: string; issues: number[]; messages: string[]; wakeUp?: WakeUp };
@@ -32,6 +33,8 @@ export type EngineOptions = {
   maxSteps?: number;
   /** Waits before trying again when no AI account works. The last one repeats. */
   retryMs?: number[];
+  /** How long after an issue is resolved the bot looks back on it, so last words are included. */
+  lookBackAfterMs?: number;
 };
 
 export type Parts = {
@@ -41,6 +44,8 @@ export type Parts = {
 
 const WHY = { limit: 'the usage limit is reached', login: 'an account needs to be signed in again', temporary: 'the service is not responding' };
 const LOOK_AGAIN = 12 * 3_600_000;
+/** People outside the project are forgotten when they haven't been seen for this long. */
+const FORGET_AFTER = 45 * 86_400_000;
 const NEW_MESSAGES = 100;
 const MAX_FILES = 6;
 const MAX_IMAGES = 8;
@@ -52,7 +57,7 @@ const textOf = (message: AssistantMessage) => message.content.flatMap((c) => (c.
 
 export function createEngine(parts: Parts, options: EngineOptions = {}) {
   const { projects, interfaces, wakeups, accounts, store, clock } = parts;
-  const { settleMs = 4_000, maxWaitMs = 15_000, compactAbove = 30_000, keepRecent = 8_000, quietMs = 6 * 3_600_000, thinking = 'low', maxSteps = 14, retryMs = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000] } = options;
+  const { settleMs = 4_000, maxWaitMs = 15_000, compactAbove = 30_000, keepRecent = 8_000, quietMs = 6 * 3_600_000, thinking = 'low', maxSteps = 14, retryMs = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000], lookBackAfterMs = 5 * 60_000 } = options;
   const chats = new Map<string, ChatState>();
   const firing = new Set<string>();
   const working = new Set<Promise<void>>();
@@ -60,6 +65,15 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   const told = new Set<string>();
   const heartbeats = new Map<string, number>();
   let stopped = false;
+  let lookingBack = false;
+
+  const watched = new Set<string>();
+  /** Hears what happens on a project's board. */
+  const watch = (project: string) => {
+    if (watched.has(project)) return;
+    watched.add(project);
+    parts.board(project).on(onBoard(project));
+  };
 
   const state = (chat: Interface) => {
     const key = `${chat.project}|${chat.id}`;
@@ -113,6 +127,10 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   };
 
   const onBoard = (project: string) => (event: BoardEvent) => {
+    if (event.type === 'issue.resolved' || event.type === 'issue.reopened' || (event.type === 'issue.closed' && event.issue.closeReason !== 'duplicate')) {
+      parts.knowledge(project).outcome(event.issue.number, event.type === 'issue.resolved');
+      store.lookBack.plan(project, `issue:${event.issue.number}`, new Date(clock.now().getTime() + lookBackAfterMs));
+    }
     // Only changes people make on the dashboard are news to the bot.
     if (event.type !== 'issue.changed' || event.change.source !== 'dashboard' || event.change.actor.kind !== 'person' || !event.issue.interfaceId) return;
     const fields = event.fields.filter((f) => ['assignee', 'status', 'approval', 'waitingFor'].includes(f));
@@ -165,8 +183,84 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       state(chat).triggers.push({ source: wake.id, line: `[${wake.id}] Your wake-up${wake.issue ? ` about #${wake.issue}` : ''} is due: ${plain(wake.reason, 500)}`, issues: wake.issue ? [wake.issue] : [], messages: [], wakeUp: wake });
       schedule(chat, 0);
     }
-    for (const project of projects.list()) if (project.state === 'published') heartbeat(project.id, now);
+    for (const project of projects.list()) {
+      if (project.state !== 'published') continue;
+      watch(project.id);
+      heartbeat(project.id, now);
+      planNight(project.id, now);
+    }
+    void lookBack();
   };
+
+  // ---- Looking back: learning from finished work
+
+  /** Once a night, if anything happened since the last time. */
+  const planNight = (project: string, now: Date) => {
+    const knowledge = parts.knowledge(project);
+    const from = minuteOfDay(knowledge.timing('look_back') ?? '');
+    const timeZone = validTimeZone(knowledge.timing('time_zone'));
+    if (from === undefined || localMinute(now, timeZone) < from) return;
+    const last = store.lookBack.lastDone(project, 'night');
+    if (last && localDate(new Date(last), timeZone) === localDate(now, timeZone)) return;
+    if (store.lookBack.due(now).some((d) => d.project === project && d.subject === 'night')) return;
+    knowledge.tidy(new Date(now.getTime() - FORGET_AFTER).toISOString());
+    if (store.runsSince(project, last ?? '').some((run) => run.interfaceId !== 'look-back')) store.lookBack.plan(project, 'night', now);
+    else { store.lookBack.plan(project, 'night', now); store.lookBack.done(project, 'night', now); }
+  };
+
+  /** One at a time, and only while no chat needs the bot. */
+  const lookBack = async (): Promise<void> => {
+    if (lookingBack || stopped || [...chats.values()].some((s) => s.running || s.timer !== undefined)) return;
+    const next = store.lookBack.due(clock.now()).find((d) => projects.get(d.project)?.state === 'published');
+    const candidates = next ? accounts.candidates({ images: false }) : [];
+    if (!next || candidates.length === 0) return;
+    lookingBack = true;
+    const work = (async () => {
+      const { project: id, subject } = next;
+      const project = projects.get(id)!;
+      const now = clock.now();
+      const input: LookBackParts = { project, interfaces, board: parts.board(id), knowledge: parts.knowledge(id), people: projects.people(id), store, look: looks(id), now };
+      const material = subject === 'night' ? lookBackOnDay(input, store.lookBack.lastDone(id, 'night')) : lookBackOnIssue(input, Number(subject.slice(6)));
+      if (material) {
+        const context: RunContext = {
+          project: id, chat: material.chat, interfaces, board: input.board, knowledge: input.knowledge, people: input.people, wakeups, clock, media: parts.media,
+          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, learned: [], toAdmin: [],
+        };
+        const thought = await think({
+          accounts, candidates, thinking, maxSteps: maxSteps * 2, sessionId: `${id}-look-back`, system: material.system, history: [], tools: buildTools(context),
+          prompt: { role: 'user', content: material.prompt, timestamp: Date.now() }, stopped: () => stopped,
+        });
+        store.addRun({ project: id, interfaceId: 'look-back', startedAt: now.toISOString(), endedAt: clock.now().toISOString(), saw: material.prompt, ...record(thought) });
+        await tellTeam(id, context);
+        // It stays due, and is tried again when an account works.
+        if (!thought.finished) return;
+      }
+      store.lookBack.done(id, subject, now);
+    })();
+    const settled = work.catch((error) => console.error('looking back failed', error)).finally(() => { lookingBack = false; working.delete(settled); });
+    working.add(settled);
+    await settled;
+  };
+
+  /** The team always hears what the bot learned, because code sends it rather than trusting the AI to remember. */
+  const tellTeam = async (project: string, context: RunContext) => {
+    const knowledge = parts.knowledge(project);
+    const chat = interfaces.list(project).find((c) => c.slug === knowledge.timing('tell_learning'));
+    const { learned, toAdmin } = context;
+    if (chat && learned.length > 0) {
+      const text = learned.length === 1 ? `I've learned something: ${learned[0]!.tell} Tell me if that's wrong.` : `I've learned a few things:\n${learned.map((l) => `- ${l.tell}`).join('\n')}\nTell me if any of that is wrong.`;
+      try {
+        const message = await interfaces.send(project, chat.id, { text });
+        for (const l of learned) store.learned.add(project, message.id, l.item);
+      } catch (error) { console.error('could not tell the team what was learned', error); }
+    }
+    for (const problem of toAdmin) await alert(project, `About your instructions: ${problem}`);
+  };
+  const looks = (project: string, slug?: string): Looks => ({
+    timeZone: validTimeZone(parts.knowledge(project).timing('time_zone', slug)), contact: (c) => interfaces.contact(project, c),
+    issuesOf: store.links(project).of, learnedIn: (message) => store.learned.in(project, message),
+  });
+  const record = ({ model, steps, note, error, tokensIn, tokensOut, cost }: Awaited<ReturnType<typeof think>>) => ({ model, steps, note, error, tokensIn, tokensOut, cost });
 
   // ---- One run
 
@@ -197,7 +291,8 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const knowledge = parts.knowledge(id);
     const people = projects.people(id);
     const links = store.links(id);
-    const look: Looks = { timeZone: validTimeZone(knowledge.timing('time_zone', chat.slug)), contact: (c) => interfaces.contact(id, c), issuesOf: links.of };
+    const look = looks(id, chat.slug);
+    for (const { from } of news) if (from?.person) knowledge.adopt(from.person.id, [from.id]);
     const files = await collectFiles(id, news);
     const candidates = accounts.candidates({ images: files.images.length > 0 });
     const startedAt = clock.now().toISOString();
@@ -206,84 +301,35 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const context: RunContext = {
       project: id, chat, interfaces, board, knowledge, people, wakeups, clock, media: parts.media, links, look,
       events: new Set(triggers.map((t) => t.source).filter((source) => !source.startsWith('m'))),
-      seesImages: () => model?.input.includes('image') === true,
+      seesImages: () => model?.input.includes('image') === true, lookingBack: false, learned: [], toAdmin: [],
     };
     const saw = situation({ chat, news, triggers, board, knowledge, context, look, files: files.texts });
-    const record: Omit<Run, 'id'> = { project: id, interfaceId: chat.id, startedAt, endedAt: startedAt, model: null, saw: saw.now + saw.news, steps: [], note: '', error: null, tokensIn: 0, tokensOut: 0, cost: 0 };
-
-    let steps = 0;
-    const agent = new Agent({
-      initialState: {
-        model: model ?? candidates[0]!, thinkingLevel: thinking, tools: buildTools(context),
-        messages: [{ role: 'system', content: systemPrompt({ project, chat, chats: interfaces.list(id), people, knowledge }), timestamp: 0 }, ...withSummary(session)] as AgentMessage[],
-      },
-      streamFn: accounts.stream,
-      sessionId: `${id}-${chat.id}`,
-      toolExecution: 'sequential',
-      finishTurn: async () => (++steps >= maxSteps ? { action: 'end' } : undefined),
-    });
-    agent.subscribe((event) => {
-      if (event.type === 'tool_execution_end') {
-        const call = agent.state.messages.flatMap((m) => (m.role === 'assistant' ? m.content : [])).find((c) => c.type === 'toolCall' && c.id === event.toolCallId);
-        const result = (event.result?.content ?? []).map((c: { type: string; text?: string }) => (c.type === 'text' ? c.text : '[image]')).join('\n');
-        record.steps.push({ tool: event.toolName, args: call?.type === 'toolCall' ? call.arguments : {}, result: result.slice(0, 2000), refused: event.isError });
-      }
-      if (event.type === 'message_end' && event.message.role === 'assistant') {
-        const { usage } = event.message;
-        record.tokensIn += usage.input + usage.cacheRead + usage.cacheWrite; record.tokensOut += usage.output; record.cost += usage.cost.total;
-      }
-    });
-
-    const before = agent.state.messages.length;
     const prompt: UserMessage = { role: 'user', content: [
       { type: 'text', text: saw.now + saw.news },
       // A model that can't see pictures is told they exist, so it can ask instead of guessing.
       ...files.images.flatMap(({ label, image }) => [{ type: 'text' as const, text: `[${label}]` }, image]),
     ], timestamp: Date.now() };
-    let finished = false;
-    for (const candidate of candidates) {
-      model = candidate;
-      agent.state.model = candidate;
-      record.model = `${candidate.provider}/${candidate.id}`;
-      const last = agent.state.messages.at(-1);
-      if (agent.state.messages.length === before) await agent.prompt(prompt);
-      else {
-        // Carry on with the next account from where the last one stopped, without repeating what was already done.
-        if (last?.role === 'assistant') agent.state.messages = agent.state.messages.slice(0, -1);
-        await agent.continue();
-      }
-      const end = agent.state.messages.at(-1);
-      if (end?.role === 'assistant' && (end.stopReason === 'error' || end.stopReason === 'aborted')) {
-        record.error = end.errorMessage ?? end.stopReason;
-        accounts.failed(candidate, record.error);
-        if (stopped) break;
-        continue;
-      }
-      accounts.worked(candidate);
-      finished = true;
-      break;
-    }
-    record.endedAt = clock.now().toISOString();
+    const thought = await think({
+      accounts, candidates, thinking, maxSteps, sessionId: `${id}-${chat.id}`, history: withSummary(session), prompt, tools: buildTools(context),
+      system: systemPrompt({ project, chat, chats: interfaces.list(id), people, knowledge }), onModel: (m) => { model = m; }, stopped: () => stopped,
+    });
+    const endedAt = clock.now().toISOString();
+    if (thought.finished || candidates.length > 0) store.addRun({ project: id, interfaceId: chat.id, startedAt, endedAt, saw: saw.now + saw.news, ...record(thought) });
+    // Anything learned before a failure is already saved, so the team hears about it either way.
+    await tellTeam(id, context);
 
-    if (!finished) {
-      record.error ??= 'Every AI account is resting after a failure.';
-      if (candidates.length > 0) store.addRun(record);
+    if (!thought.finished) {
       s.triggers.unshift(...triggers);
       if (!told.has(id) && !stopped) {
         told.add(id);
-        await alert(id, `I can't reach the AI right now (${WHY[failureKind(record.error)]}). I'm still saving messages and will catch up when it's back.`);
+        await alert(id, `I can't reach the AI right now (${WHY[failureKind(thought.error ?? '')]}). I'm still saving messages and will catch up when it's back.`);
       }
       return false;
     }
 
-    const added = agent.state.messages.slice(before) as AiMessage[];
-    const final = added.at(-1);
-    record.note = final?.role === 'assistant' ? textOf(final) : '';
-    record.error = null;
-    store.addRun(record);
     const next: Session = {
-      summary: session.summary, updatedAt: record.endedAt,
-      transcript: [...session.transcript, ...added.map((m) => trimmed(m, prompt, saw.news))],
+      summary: session.summary, updatedAt: endedAt,
+      transcript: [...session.transcript, ...thought.added.map((m) => trimmed(m, prompt, saw.news))],
       handled: all.at(-1)?.id ?? session.handled,
     };
     store.saveSession(id, chat.id, next);
@@ -306,7 +352,19 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const openIssues = board.list({ status: ['new', 'in_progress'] });
     const shown = [...relevant].slice(0, 12);
     const others = openIssues.filter((i) => !shown.includes(i.number));
-    const lessons = knowledge.lessons(chat.slug);
+    const timeZone = look.timeZone;
+    // People taking part now. Those outside the project are remembered only in this chat.
+    const here = knowledge.items(`chat:${chat.id}`);
+    const involved = news.flatMap((m) => (m.from ? [m.from] : []));
+    const members = new Set([...involved.flatMap((c) => (c.person ? [c.person.id] : [])), ...shown.flatMap((n) => { const issue = board.get(n); return issue?.assignee ? [issue.assignee] : []; })]);
+    const strangers = new Set(involved.filter((c) => !c.person).map((c) => c.id));
+    const known = [
+      ...[...members].flatMap((id) => { const items = knowledge.items(`person:${id}`); return items.length ? [`${people.get(id)?.name} (${id}):`, ...items.map((i) => `  ${itemLine(i, timeZone)}`)] : []; }),
+      ...here.filter((i) => i.kind === 'person' && strangers.has(i.key ?? '')).map((i) => itemLine(i, timeZone)),
+    ];
+    const books = knowledge.playbooks();
+    const types = [...new Set(shown.flatMap((n) => { const issue = board.get(n); return issue && (issue.status === 'new' || issue.status === 'in_progress') ? [issue.type] : []; }))].filter((type) => books.some((b) => b.name === type)).slice(0, 3);
+    const proposed = knowledge.waiting();
     const pending = wakeups.pending(chat.project, chat.id).filter((w) => !triggers.some((t) => t.wakeUp?.id === w.id));
     // A message that is being replied to may have scrolled out of the session.
     const repliedTo = [...new Set([...news.flatMap((m) => (m.replyTo ? [m.replyTo] : [])), ...triggers.flatMap((t) => t.messages)])]
@@ -314,7 +372,12 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const block = (tag: string, lines: string[]) => (lines.length ? `<${tag}>\n${lines.join('\n')}\n</${tag}>\n` : '');
     return {
       now: `Now: ${shortTime(clock.now(), look.timeZone)}\n`
-        + block('lessons', lessons.map((l) => `${l.id} When ${plain(l.when, 400)}: ${plain(l.do, 400)}`))
+        + block('project_memory', knowledge.items('project').map((i) => itemLine(i, timeZone)))
+        + block('this_chat_memory', here.filter((i) => i.kind !== 'person').map((i) => itemLine(i, timeZone)))
+        + block('people_memory', known)
+        + block('playbooks', books.map((b) => `${b.name}: ${plain(b.when, 200)}${types.includes(b.name) ? ' (shown below)' : ''}`))
+        + block('playbooks_in_use', types.map((type) => playbookText(type, knowledge, timeZone)))
+        + block('waiting_for_a_yes', proposed.map((i) => `${i.place} ${itemLine(i, timeZone)}. Not in effect.`))
         + block('issues_in_focus', shown.map((n) => issueText(context, n)))
         + block('other_open_issues', [...others.slice(0, 40).map((i) => issueLine(i, people)), ...(others.length > 40 ? [`…and ${others.length - 40} more. Use search.`] : [])])
         + block('your_wake_ups', pending.map((w) => `${w.id} due ${shortTime(w.due, look.timeZone)}${w.issue ? ` about #${w.issue}` : ''}: ${plain(w.reason, 200)}`))
@@ -414,18 +477,11 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   };
 
   let timers: NodeJS.Timeout[] = [];
-  const watched = new Set<string>();
   return {
-    /** Lets the engine hear dashboard changes on a project's board. Safe to call more than once. */
-    watch(project: string) {
-      if (watched.has(project)) return;
-      watched.add(project);
-      parts.board(project).on(onBoard(project));
-    },
     start() {
       interfaces.on(onChat);
       for (const project of projects.list()) {
-        this.watch(project.id);
+        watch(project.id);
         // Catch up on anything that arrived but wasn't handled before a restart.
         for (const chat of interfaces.list(project.id)) schedule(chat);
       }
@@ -440,7 +496,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       await Promise.all(working);
     },
     /** True while any chat is being looked at or is about to be. */
-    busy: () => [...chats.values()].some((s) => s.running || s.timer !== undefined),
+    busy: () => lookingBack || [...chats.values()].some((s) => s.running || s.timer !== undefined),
     runs: store.runs,
   };
 }

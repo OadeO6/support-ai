@@ -15,6 +15,8 @@ export const agentSchema: ModuleSchema = {
       saw TEXT NOT NULL, steps TEXT NOT NULL, note TEXT NOT NULL, error TEXT, tokensIn INTEGER NOT NULL, tokensOut INTEGER NOT NULL, cost REAL NOT NULL
     );
     CREATE INDEX runs_chat ON runs (project, interfaceId, id);
+    CREATE TABLE message_learned (project TEXT NOT NULL, message TEXT NOT NULL, item TEXT NOT NULL, PRIMARY KEY (project, message, item));
+    CREATE TABLE look_backs (project TEXT NOT NULL, subject TEXT NOT NULL, due TEXT, doneAt TEXT, PRIMARY KEY (project, subject));
     CREATE TABLE looked_over (project TEXT NOT NULL, issue INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (project, issue));
   `],
 };
@@ -24,6 +26,7 @@ export type Session = { summary: string; transcript: AiMessage[]; handled: strin
 
 /** What the AI saw, did and thought in one run. The inspector answers from this. */
 export type Run = {
+  /** `interfaceId` is 'look-back' when it was looking back instead of taking part in a chat. */
   id: number; project: string; interfaceId: string; startedAt: string; endedAt: string; model: string | null;
   saw: string; steps: { tool: string; args: unknown; result: string; refused: boolean }[]; note: string; error: string | null;
   tokensIn: number; tokensOut: number; cost: number;
@@ -44,10 +47,23 @@ export function openStore(db: Db) {
       add: (message, issue) => { db.prepare('INSERT OR IGNORE INTO message_issues VALUES (?, ?, ?)').run(project, message, issue); },
       of: (message) => (db.prepare('SELECT issue FROM message_issues WHERE project = ? AND message = ? ORDER BY issue').all(project, message) as { issue: number }[]).map((r) => r.issue),
     }),
+    messagesOf: (project: string, issue: number) => (db.prepare('SELECT message FROM message_issues WHERE project = ? AND issue = ?').all(project, issue) as { message: string }[]).map((r) => r.message),
+    learned: {
+      add: (project: string, message: string, item: string) => { db.prepare('INSERT OR IGNORE INTO message_learned VALUES (?, ?, ?)').run(project, message, item); },
+      in: (project: string, message: string) => (db.prepare('SELECT item FROM message_learned WHERE project = ? AND message = ?').all(project, message) as { item: string }[]).map((r) => r.item),
+    },
+    /** Looking back over finished work: 'issue:42', or 'night'. Kept here so a restart doesn't lose one. */
+    lookBack: {
+      plan: (project: string, subject: string, due: Date) => { db.prepare('INSERT INTO look_backs (project, subject, due) VALUES (?, ?, ?) ON CONFLICT (project, subject) DO UPDATE SET due = excluded.due').run(project, subject, due.toISOString()); },
+      due: (now: Date) => db.prepare('SELECT project, subject FROM look_backs WHERE due IS NOT NULL AND due <= ? ORDER BY due').all(now.toISOString()) as { project: string; subject: string }[],
+      done: (project: string, subject: string, at: Date) => { db.prepare('UPDATE look_backs SET due = NULL, doneAt = ? WHERE project = ? AND subject = ?').run(at.toISOString(), project, subject); },
+      lastDone: (project: string, subject: string) => (db.prepare('SELECT doneAt FROM look_backs WHERE project = ? AND subject = ?').get(project, subject) as { doneAt: string | null } | undefined)?.doneAt ?? null,
+    },
     addRun(run: Omit<Run, 'id'>): number {
       return Number(db.prepare(`INSERT INTO runs (project, interfaceId, startedAt, endedAt, model, saw, steps, note, error, tokensIn, tokensOut, cost)
         VALUES (@project, @interfaceId, @startedAt, @endedAt, @model, @saw, @steps, @note, @error, @tokensIn, @tokensOut, @cost)`).run({ ...run, steps: JSON.stringify(run.steps) }).lastInsertRowid);
     },
+    runsSince: (project: string, at: string): Run[] => (db.prepare('SELECT * FROM runs WHERE project = ? AND endedAt > ? ORDER BY id').all(project, at) as any[]).map((row) => ({ ...row, steps: JSON.parse(row.steps) })),
     runs: (project: string, interfaceId?: string, limit = 50): Run[] => (interfaceId === undefined
       ? db.prepare('SELECT * FROM runs WHERE project = ? ORDER BY id DESC LIMIT ?').all(project, limit)
       : db.prepare('SELECT * FROM runs WHERE project = ? AND interfaceId = ? ORDER BY id DESC LIMIT ?').all(project, interfaceId, limit)).map((row: any) => ({ ...row, steps: JSON.parse(row.steps) })),
