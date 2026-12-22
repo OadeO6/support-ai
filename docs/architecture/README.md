@@ -6,6 +6,7 @@ The intended design. Nothing is built yet.
 |---|---|
 | [technical-base.md](technical-base.md) | Languages, libraries, database, hosting and code layout |
 | [modules.md](modules.md) | The separate parts and how they stay separate |
+| [engine.md](engine.md) | How the bot's main engine works, as built |
 | [agent.md](agent.md) | Context, tools and skills |
 | [issue-board.md](issue-board.md) | How the board module works |
 | [memory.md](memory.md) | What it remembers and how it finds similar issues |

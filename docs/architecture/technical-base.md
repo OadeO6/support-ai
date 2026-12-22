@@ -11,11 +11,11 @@
 | **Database** | SQLite, one file, with its built-in text search | Nothing else to run, easy to back up, plenty for one team |
 | **Knowledge** | Markdown documents per project | People can read and edit them, and so can the AI |
 | **Files** | A folder on the server now, Cloudflare R2 once we have an account | Same functions either way |
-| **PDFs** | Poppler, to get page images and text | Free and well established. Needs installing |
+| **PDFs** | `unpdf` with `@napi-rs/canvas`, for page images and text | Installs only in this project. Runs in a separate worker with a time and memory limit, because files come from strangers |
 | **Dashboard** | Web pages from the same application, with `hono` and `htmx` | No separate front end to build. Works on phones |
 | **Running it** | One service on the current server, restarted automatically | Ready now |
 
-All the libraries above are free to use: MIT, or 0BSD for `htmx`. Poppler is a separate program under the GPL, which we run and don't build in.
+All the libraries above are free to use: MIT, or 0BSD for `htmx`. `unpdf` includes Mozilla's PDF.js (Apache 2.0).
 
 ## Why SQLite and not Postgres
 

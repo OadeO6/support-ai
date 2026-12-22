@@ -179,7 +179,11 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   const run = async (chat: Interface, s: ChatState): Promise<boolean> => {
     const { project: id } = chat;
     const project = projects.get(id);
-    if (project?.state !== 'published' || !interfaces.get(id, chat.id)) { s.triggers = []; return true; }
+    if (project?.state !== 'published' || !interfaces.get(id, chat.id)) {
+      // Wake-ups stay pending, so they fire again if the project is resumed.
+      for (const trigger of s.triggers.splice(0)) if (trigger.wakeUp) firing.delete(trigger.wakeUp.id);
+      return true;
+    }
     const session = store.session(id, chat.id);
     const triggers = s.triggers.splice(0);
     const all = interfaces.history(id, chat.id, session.handled ? { after: session.handled, limit: NEW_MESSAGES } : { limit: 30 });

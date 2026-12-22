@@ -1,0 +1,93 @@
+import type { Models } from '@earendil-works/pi-ai';
+import { readdirSync, readFileSync } from 'node:fs';
+import { openApp } from '../../src/app.ts';
+import type { Change } from '../../src/shared/change.ts';
+import { fakeChat } from '../helpers.ts';
+
+export const cast = {
+  lead: { address: '2348010000001', name: 'Kemi' },
+  tunde: { address: '2348010000002', name: 'Tunde' },
+  ada: { address: '2348010000017', name: 'Ada' },
+  bola: { address: '2348010000018', name: 'Bola' },
+  chief: { address: '2348010000019', name: 'Mr Balogun' },
+};
+export type Actor = keyof typeof cast;
+
+/** The camp's real instructions, with the placeholders filled in. */
+function instructions(): Record<string, string> {
+  const files = (readdirSync('templates/camp', { recursive: true }) as string[]).filter((f) => f.endsWith('.md'));
+  return Object.fromEntries(files.map((f) => [f, readFileSync(`templates/camp/${f}`, 'utf8').replaceAll('*Lead*', cast.lead.name)]));
+}
+
+/** A published camp project on a pretend WhatsApp, run by a real AI. Time can be skipped. */
+export async function openWorld(models: Models, modelOrder: string[]) {
+  let time = Date.parse('2026-12-22T09:00:00Z');
+  const app = openApp({ models, modelOrder, clock: { now: () => new Date(time) }, engine: { settleMs: 30, maxWaitMs: 200, retryMs: [3_600_000] } });
+  const chat = fakeChat();
+  await app.interfaces.addAdapter(chat.adapter);
+  const owner = await app.users.signUp({ name: 'Sam', email: 'sam@example.com', password: 'only for this test' });
+  const { id: project } = app.projects.create({ name: 'Camp', botName: 'Camp Helper' }, owner);
+  const people = app.projects.people(project);
+  const link = (who: Actor) => [{ platform: 'whatsapp', address: cast[who].address }];
+  const ids = {
+    lead: people.add({ name: cast.lead.name, team: true, about: 'Group lead of the support group. Decides who works on each issue.', accounts: link('lead') }).id,
+    tunde: people.add({ name: 'Tunde', team: true, about: 'Engineer. Handles tickets and camp IDs.', accounts: link('tunde') }).id,
+  };
+  app.interfaces.register({ project, adapter: 'fake', kind: 'group', chat: 'support', name: 'Support group' });
+  const team = app.interfaces.register({ project, adapter: 'fake', kind: 'group', chat: 'team', name: 'Team group' });
+  app.projects.update(project, { alertsTo: team.id });
+  app.projects.setState(project, 'published');
+  const admin: Change = { actor: { kind: 'person', personId: people.list()[0]!.id }, source: 'dashboard' };
+  app.knowledge(project).load(instructions(), admin);
+  app.engine.start();
+
+  const story: string[] = [];
+  let shownSent = 0; let shownReactions = 0;
+  const names = (text: string) => Object.values(cast).reduce((t, c) => t.replaceAll(`@${c.address}`, `@${c.name}`), text);
+  const showBot = () => {
+    for (const s of chat.sent.slice(shownSent)) story.push(`  ${s.chat.padEnd(7)} BOT: ${names(s.message.text)}`);
+    for (const r of chat.reactions.slice(shownReactions)) story.push(`  ${r.chat.padEnd(7)} BOT reacted ${r.emoji}`);
+    shownSent = chat.sent.length; shownReactions = chat.reactions.length;
+  };
+  const settle = async () => {
+    const limit = Date.now() + 150_000;
+    do {
+      await new Promise((r) => setTimeout(r, 40));
+      const failed = app.engine.runs(project, undefined, 1)[0]?.error;
+      if (failed) throw new Error(`The AI call failed: ${failed.slice(0, 200)}`);
+      if (Date.now() > limit) throw new Error('The bot took more than 150 seconds.');
+    } while (app.engine.busy());
+    showBot();
+  };
+  const messages: string[] = [];
+
+  return {
+    app, project, ids, story, chat, board: app.board(project), knowledge: app.knowledge(project),
+    /** Says something and waits for the bot to finish. Returns the message ID, to reply or react to. */
+    async say(who: Actor, text: string, options: { chat?: 'support' | 'team'; replyTo?: string; tag?: Actor[] } = {}) {
+      const where = options.chat ?? 'support';
+      const typed = (options.tag ?? []).reduce((t, a) => t.replaceAll(`@${cast[a].name}`, `@${cast[a].address}`), text);
+      story.push(`  ${where.padEnd(7)} ${cast[who].name}: ${text}`);
+      const id = await chat.say(where, cast[who], typed, { at: new Date(time).toISOString(), ...(options.replyTo && { replyTo: options.replyTo }), ...(options.tag && { tags: options.tag.map((a) => cast[a].address) }) });
+      messages.push(id);
+      await settle();
+      return id;
+    },
+    async react(who: Actor, to: string, emoji: string) {
+      story.push(`  support ${cast[who].name} reacted ${emoji}`);
+      await chat.emit({ type: 'reaction', chat: 'support', from: cast[who], to, emoji, at: new Date(time).toISOString() });
+      await settle();
+    },
+    async wait(minutes: number) {
+      story.push(`  … ${minutes >= 60 ? `${minutes / 60} hours` : `${minutes} min`} pass …`);
+      time += minutes * 60_000 + 1_000;
+      app.engine.tick();
+      await settle();
+    },
+    said: (where: 'support' | 'team' = 'support') => chat.sent.filter((s) => s.chat === where).map((s) => names(s.message.text)),
+    timesTagged: (who: Actor) => chat.sent.filter((s) => s.chat === 'support' && s.message.tags.some((t) => t.address === cast[who].address)).length,
+    issues: () => app.board(project).list().reverse(),
+    runs: () => app.engine.runs(project).reverse(),
+  };
+}
+export type World = Awaited<ReturnType<typeof openWorld>>;

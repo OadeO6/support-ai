@@ -390,3 +390,20 @@ test('a short PDF arrives as text and pictures together; a long one as text, wit
   assert.match(opened, /f2 page 7 of 8.*"type":"image"/);
   await t.app.close();
 });
+
+test('a wake-up caught by a pause fires again when the project is resumed', async () => {
+  const t = await setup({ settleMs: 30 });
+  t.script(report(), waitForPickup(), done());
+  await t.chat.say('g-support', ada, 'I paid but no camp ID');
+  await t.settle();
+  const passing = t.pass(61_000);
+  t.app.projects.setState(t.project, 'paused');
+  await passing;
+  assert.equal(t.app.wakeups.pending(t.project).length, 1);
+  t.app.projects.setState(t.project, 'published');
+  let seen = '';
+  t.script((c) => { seen = newest(c); return done(); });
+  await t.pass(1000);
+  assert.match(seen, /Your wake-up about #1 is due/);
+  await t.app.close();
+});

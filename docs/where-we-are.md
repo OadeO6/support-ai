@@ -5,9 +5,10 @@ Updated 2026-12-22. Read this first if you are picking the project up in a new s
 ## State
 
 - **Design:** agreed in conversation with the project owner. What is settled is marked **Agreed** in the docs, and the rest **Proposed**.
-- **Code:** only a small base exists: `src/shared/` (database, change records), `src/projects/api.ts` and `src/board/api.ts` (the agreed board functions). No feature works yet.
-- **Set up:** Node 24 in `.tools/node`, for this project only. Libraries are installed. There is no git repository, so files have no backup.
-- **Not set up:** an OpenCode Go key, a WhatsApp number, a public web address.
+- **Built and tested with a pretend AI:** issue board, accounts and projects, people, interfaces, knowledge and issue memory, wake-ups, PDFs and images, and the [engine](architecture/engine.md). Run `npm test`.
+- **Not yet tried with a real AI.** `npm run try` is ready and needs an OpenCode Go key in `~/.config/support-assistant/env`. Which model to use is undecided until then.
+- **Not built:** simulator, dashboard, inspector, WhatsApp connection, background learning from history.
+- **Set up:** Node 24 in `.tools/node`, for this project only (put it first in `PATH`). Git is local to this server, with no remote.
 
 ## Important to know
 
@@ -21,4 +22,5 @@ Updated 2026-12-22. Read this first if you are picking the project up in a new s
 
 ## Next
 
-The [build order](todo/README.md#build-order), after the owner confirms the design.
+1. Play the camp's examples with a real AI, compare models, and correct the instructions and engine until it behaves as expected.
+2. Then the simulator, designed in Figma first. The rest is in the [build order](todo/README.md#build-order).
