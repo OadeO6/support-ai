@@ -19,7 +19,7 @@ import { accent, bold, dim, editorTheme, good, safe, Screen, textTheme, warn } f
 const TEMPLATE = 'templates/camp';
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const adminOf = (app: App, project: string) => app.projects.people(project).list().find((p) => p.admin)!;
-const terminalOf = (app: App, project: string) => app.interfaces.list(project).find((c) => c.builtIn)!;
+const terminalOf = (app: App, project: string) => app.interfaces.list(project).find((c) => c.adapter === 'terminal')!;
 
 async function start(): Promise<App> {
   const { models, order } = await loadModels();

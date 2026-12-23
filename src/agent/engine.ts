@@ -13,7 +13,7 @@ import { lookBackOnIssue, lookBackOnDay, type LookBackParts } from './look-back.
 import { think } from './loop.ts';
 import { systemPrompt } from './prompt.ts';
 import type { Session, Store } from './store.ts';
-import { buildTools, chatWith, confirmers, issueText, personIn, teamPlace, type RunContext } from './tools.ts';
+import { buildTools, chatWith, confirmers, issueText, ownLine, personIn, teamPlace, type RunContext } from './tools.ts';
 import { droppedLine, issueLine, itemLine, messageLine, pdfText, plain, playbookText, restingOn, who, type Looks } from './view.ts';
 
 /** Something other than a new message that the bot should look at. */
@@ -264,7 +264,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   const tellTeam = async (project: string, context: RunContext) => {
     const knowledge = parts.knowledge(project);
     const chats = interfaces.list(project).filter(interfaces.live);
-    const chat = teamPlace(chats, knowledge) ?? chats.find((c) => c.id === projects.get(project)?.alertsTo) ?? chats.find((c) => c.builtIn);
+    const chat = teamPlace(chats, knowledge) ?? chats.find((c) => c.id === projects.get(project)?.alertsTo) ?? ownLine(chats, interfaces);
     const { toConfirm, toAdmin } = context;
     const people = projects.people(project);
     // In a private chat, the bot has just told that person itself.
@@ -294,7 +294,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     }
     // Only where nobody but the admin reads it, because it quotes what they wrote, perhaps about someone on the team.
     const [admin] = people.list().filter((p) => p.admin);
-    const own = [admin && chatWith(admin, chats), chats.find((c) => c.builtIn)];
+    const own = [admin && chatWith(admin, chats), ownLine(chats, interfaces)];
     for (const problem of toAdmin) await sendTo(project, own, `About your instructions: ${problem}`);
   };
   const looks = (project: string, slug?: string): Looks => ({
@@ -318,10 +318,10 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     }
     console.error(`[${project}] ${text}`);
   };
-  /** Trouble with the bot itself. The admin's terminal is the last resort, so nothing is lost if the chosen chat is gone or its app is disconnected. */
+  /** Trouble with the bot itself. The admin's own line is the last resort, so nothing is lost if the chosen chat is gone or its app is disconnected. */
   const alert = async (project: string, message: string) => {
     const chats = interfaces.list(project).filter(interfaces.live);
-    await sendTo(project, [chats.find((c) => c.id === projects.get(project)?.alertsTo), chats.find((c) => c.builtIn)], message);
+    await sendTo(project, [chats.find((c) => c.id === projects.get(project)?.alertsTo), ownLine(chats, interfaces)], message);
   };
 
   const run = async (chat: Interface, s: ChatState): Promise<boolean> => {

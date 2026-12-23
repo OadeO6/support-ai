@@ -7,7 +7,7 @@ import { anyWord } from '../shared/search.ts';
 import { realClock, type Clock } from '../shared/time.ts';
 import type { Adapter, ChatEvent, Contact, Incoming, Interface, Interfaces, Member, Message, StoredFile } from './api.ts';
 
-import { TERMINAL, terminalAddress } from './terminal.ts';
+import { lineAddress, OWN_LINES, type OwnLine } from './own-lines.ts';
 
 export type * from './api.ts';
 
@@ -55,7 +55,7 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
   /** Events in one chat are saved one after another, so a slow download can't put them out of order. */
   const queues = new Map<string, Promise<void>>();
 
-  const toInterface = (row: any): Interface => ({ id: `i${row.id}`, project: row.project, adapter: row.adapter, chat: row.chat, kind: row.kind, name: row.name, slug: row.slug, builtIn: row.adapter === TERMINAL });
+  const toInterface = (row: any): Interface => ({ id: `i${row.id}`, project: row.project, adapter: row.adapter, chat: row.chat, kind: row.kind, name: row.name, slug: row.slug, builtIn: row.adapter in OWN_LINES });
   const byId = (project: string, id: string) => {
     const row = db.prepare('SELECT * FROM interfaces WHERE project = ? AND id = ? AND removed = 0').get(project, idOf('i', id));
     return row ? toInterface(row) : undefined;
@@ -65,7 +65,7 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
     if (!adapter) throw new Refused('That chat connection is not running.');
     return adapter;
   };
-  /** The admin can teach the bot in their terminal before publishing, and ask it what happened while the project is paused. */
+  /** On their own lines, the admin can teach the bot before publishing, and ask it what happened while the project is paused. */
   const live = (chat: Interface) => {
     const state = projects.get(chat.project)?.state;
     return state === 'published' || (chat.builtIn && (state === 'draft' || state === 'paused'));
@@ -239,15 +239,19 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
         return byId(project, `i${lastInsertRowid}`)!;
       }).immediate();
     },
-    addTerminal(project) {
+    addOwnLines(project) {
       const people = projects.people(project);
-      const address = terminalAddress(project);
-      people.link(people.list().find((p) => p.admin)!.id, { platform: TERMINAL, address });
-      return self.register({ project, adapter: TERMINAL, kind: 'direct', chat: address, name: 'Terminal' });
+      const address = lineAddress(project);
+      const there = new Set(self.list(project).map((c) => c.adapter));
+      for (const line of Object.keys(OWN_LINES) as OwnLine[]) {
+        if (there.has(line)) continue;
+        people.link(people.list().find((p) => p.admin)!.id, { platform: line, address });
+        self.register({ project, adapter: line, kind: 'direct', chat: address, name: OWN_LINES[line] });
+      }
     },
     remove(project, id) {
       const chat = byId(project, id);
-      if (chat?.builtIn) throw new Refused("The terminal comes with the project and can't be removed.");
+      if (chat?.builtIn) throw new Refused(`${chat.name} comes with the project and can't be removed.`);
       const others = self.list(project).filter((c) => !c.builtIn);
       if (projects.get(project)?.state === 'published' && chat && others.length === 1) throw new Refused('A published project needs at least one interface. Pause the project first.');
       db.prepare('UPDATE interfaces SET removed = 1 WHERE project = ? AND id = ?').run(project, idOf('i', id));

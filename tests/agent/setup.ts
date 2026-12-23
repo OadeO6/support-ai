@@ -40,8 +40,8 @@ export async function setup(options: EngineOptions = {}, dataFolder?: string) {
   app.knowledge(project).load(camp, admin);
   app.engine.start();
   const settle = async () => { for (let i = 0; i < 400; i++) { await new Promise((r) => setTimeout(r, 5)); if (!app.engine.busy()) return; } throw new Error('the engine never settled'); };
-  const terminal: string[] = [];
-  app.terminal.watch(project, (text) => { terminal.push(text); });
+  const web: string[] = [];
+  app.web.watch(project, (text) => { web.push(text); });
   return {
     app, chat, main, spare, project, p: { ...p, admin: people.list()[0]!.id }, people, admin, support, team, leadChat, board: app.board(project), knowledge: app.knowledge(project), settle,
     script: (...steps: FauxResponseStep[]) => main.setResponses(steps),
@@ -50,7 +50,7 @@ export async function setup(options: EngineOptions = {}, dataFolder?: string) {
     lookBack: async (ms: number) => { time += ms; for (let i = 0; i < 3; i++) { app.engine.tick(); await settle(); } },
     inSupport: () => chat.sent.filter((s) => s.chat === 'g-support').map((s) => s.message.text),
     inLeadChat: () => chat.sent.filter((s) => s.chat === lead.address).map((s) => s.message.text),
-    inTerminal: () => terminal,
+    onTheWeb: () => web,
     inTeam: () => chat.sent.filter((s) => s.chat === 'g-team').map((s) => s.message.text),
   };
 }

@@ -164,25 +164,43 @@ test('the conversation is kept after closing, and only one copy can run at a tim
   rmSync(folder, { recursive: true });
 });
 
-test('every project comes with its own terminal, which cannot be removed and is not enough to publish', async () => {
+test('every project comes with its own terminal and web, which cannot be removed and are not enough to publish', async () => {
   const t = await setup();
   const second = t.app.projects.create({ name: 'Conference', botName: 'Helper' }, { name: 'Admin', about: '' });
-  const terminals = [t.project, second.id].map((id) => t.app.interfaces.list(id).filter((c) => c.builtIn));
-  assert.deepEqual(terminals.map((list) => list.length), [1, 1]);
+  const lines = [t.project, second.id].map((id) => t.app.interfaces.list(id).filter((c) => c.builtIn));
+  assert.deepEqual(lines.map((list) => list.map((c) => c.name)), [['Terminal', 'Web'], ['Terminal', 'Web']]);
   assert.throws(() => t.app.projects.setState(second.id, 'published'), /at least one chat/);
-  assert.throws(() => t.app.interfaces.remove(second.id, terminals[1]![0]!.id), /can't be removed/);
+  for (const line of lines[1]!) assert.throws(() => t.app.interfaces.remove(second.id, line.id), /can't be removed/);
+  t.app.interfaces.addOwnLines(second.id);
+  assert.equal(t.app.interfaces.list(second.id).length, 2, 'and there is never a second one');
 
   // What is said about one project stays in it.
   const heard: string[] = [];
   t.app.terminal.watch(t.project, () => { heard.push('camp'); });
   t.app.terminal.watch(second.id, () => { heard.push('conference'); });
+  t.app.web.watch(second.id, () => { heard.push('conference on the web'); });
   t.script(use('learn', { where: 'project', source: 'm1', risky: false, tell: 'I will note it.', add: [{ kind: 'fact', text: 'It is in May' }] }), use('send_message', { text: 'Noted.', because: 'request', purpose: 'answer' }), done());
   await t.app.terminal.say(second.id, 'Admin', 'the conference is in May');
   await t.settle();
   assert.deepEqual(heard, ['conference']);
   assert.equal(t.app.knowledge(second.id).items('project').length, 1);
   assert.equal(t.knowledge.items('project').length, 0);
-  assert.equal(t.app.interfaces.history(t.project, terminals[0]![0]!.id).length, 0);
+  assert.equal(t.app.interfaces.history(t.project, lines[0]![0]!.id).length, 0);
+  await t.app.close();
+});
+
+test('the web and the terminal are two conversations, and what is learned in one holds in the other', async () => {
+  const t = await withOwner();
+  t.script(use('learn', { where: 'project', source: 'm1', risky: false, tell: 'I will call it the gate team.', add: [{ kind: 'fact', text: 'The print desk is now called the gate team' }] }), done());
+  await t.ask('the print desk is called the gate team from now on');
+  let seen = ''; let found = '';
+  t.script((c) => { seen = JSON.stringify(c); return use('search', { text: 'print desk' }); }, (c) => { found = lastResult(c); return use('send_message', { text: 'You renamed it.', because: 'request', purpose: 'answer' }); }, done());
+  await t.app.web.say(t.project, 'Admin', 'what did I tell you about the print desk?');
+  await t.settle();
+  assert.match(seen, /The print desk is now called the gate team/);
+  assert.doesNotMatch(seen, /is called the gate team from now on/, 'the other conversation is not simply part of this one');
+  assert.match(found, /is called the gate team from now on/, 'but it can be looked up');
+  assert.deepEqual([t.onTheWeb(), t.said], [['You renamed it.'], []]);
   await t.app.close();
 });
 
@@ -211,11 +229,13 @@ test('while paused, the terminal works, other chats are silent, and reminders fo
   await t.app.close();
 });
 
-test('the terminal is the last resort, not the first choice, for reaching the admin', async () => {
+test('the web and the terminal are the last resort for reaching the admin, and of the two the one they used last', async () => {
   const t = await withOwner();
+  t.script(done());
+  await t.ask('hello');
   let system = '';
   const risky = (source: string) => use('learn', { where: 'project', source, risky: true, tell: 'I will skip approvals.', add: [{ kind: 'rule', key: source, text: `No approval needed ${source}` }] });
-  t.script((c) => { system = JSON.stringify(c); return risky('m1'); }, done());
+  t.script((c) => { system = JSON.stringify(c); return risky('m2'); }, done());
   await t.chat.say('g-team', tunde, 'no approval needed any more');
   await t.settle();
   assert.match(system, /terminal: .*Use it only when no other chat can reach them/);
@@ -224,11 +244,12 @@ test('the terminal is the last resort, not the first choice, for reaching the ad
 
   t.app.projects.update(t.project, { alertsTo: null });
   t.app.interfaces.remove(t.project, t.team.id);
-  t.script(risky('m3'), done());
+  t.script(risky('m4'), done());
   await t.chat.say(lead.address, lead, 'no approval needed at all');
   await t.settle();
   assert.equal(t.said.length, 1);
   assert.match(t.said[0]!, /Is that right for every case/);
+  assert.deepEqual(t.onTheWeb(), []);
 
   // An alert finds the admin even when its chosen chat's app is down.
   t.app.projects.update(t.project, { alertsTo: t.support.id });

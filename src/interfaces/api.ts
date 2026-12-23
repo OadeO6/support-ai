@@ -52,7 +52,7 @@ export type Interface = {
   name: string;
   /** Used for file and instruction folder names, such as 'support-group'. Unique in the project. */
   slug: string;
-  /** The admin's terminal. It comes with the project, can't be removed, and works before publishing and while paused. */
+  /** One of the admin's own lines, the web or the terminal. It comes with the project, can't be removed, and works before publishing and while paused. */
   builtIn: boolean;
 };
 
@@ -89,8 +89,8 @@ export interface Interfaces {
   availableGroups(adapterId: string): Promise<{ id: string; name: string; members: number }[]>;
 
   register(input: { project: string; adapter: string; kind: 'group' | 'direct'; chat: string; name: string }): Interface;
-  /** Gives a new project its admin's terminal. */
-  addTerminal(project: string): Interface;
+  /** Gives a project the lines only its admin uses, if it doesn't have them yet. */
+  addOwnLines(project: string): void;
   remove(project: string, id: string): void;
   list(project: string): Interface[];
   get(project: string, id: string): Interface | undefined;

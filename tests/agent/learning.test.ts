@@ -302,7 +302,7 @@ test('a problem in the instructions goes to the admin, and the instructions stay
   t.script(use('tell_admin', { words: '§14', problem: 'One minute is too short. Two would avoid needless tags.' }), done());
   await t.lookBack(61_000);
   assert.deepEqual(t.inTeam(), [], 'it quotes what only the admin reads');
-  assert.deepEqual(t.inTerminal(), [`About your instructions: One minute is too short. Two would avoid needless tags.\n\nThe words behind it: "${t.knowledge.words(['support-group']).paragraphs.find((p) => p.id === '§14')!.text}" (Support group: instruction set)`]);
+  assert.deepEqual(t.onTheWeb(), [`About your instructions: One minute is too short. Two would avoid needless tags.\n\nThe words behind it: "${t.knowledge.words(['support-group']).paragraphs.find((p) => p.id === '§14')!.text}" (Support group: instruction set)`]);
   assert.deepEqual(t.knowledge.export(), before);
   await t.app.close();
 });

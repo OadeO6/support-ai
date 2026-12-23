@@ -81,7 +81,12 @@ const isWith = (chat: Interface, person: Person) => chat.kind === 'direct' && pe
 export const namedChat = <C extends Pick<Interface, 'name' | 'slug'>>(chats: C[], name: string | undefined): C | undefined => { const wanted = name?.trim().toLowerCase(); return chats.find((c) => c.slug === wanted || c.name.toLowerCase() === wanted); };
 /** Where the team hears what was learned, if the admin chose a place. */
 export const teamPlace = (chats: Interface[], knowledge: Knowledge) => namedChat(chats, knowledge.setting('tell_team'));
-/** A person's own registered chat, if they have one. The terminal doesn't count, because it is seen only when it is opened. */
+/** Of the lines only the admin uses, the one they wrote on last. Before they have written on either, the web. */
+export const ownLine = (chats: Interface[], interfaces: Pick<Interfaces, 'history'>) => {
+  const lastWord = (chat: Interface) => interfaces.history(chat.project, chat.id, { limit: 30 }).findLast((m) => m.from)?.at ?? '';
+  return chats.filter((c) => c.builtIn).reverse().sort((a, b) => lastWord(b).localeCompare(lastWord(a)))[0];
+};
+/** A person's own registered chat, if they have one. The admin's own lines don't count, because they are seen only when they are opened. */
 export const chatWith = (person: Person, chats: Interface[]) => chats.find((c) => !c.builtIn && isWith(c, person));
 /** Who a private chat is with. */
 export const personIn = (chat: Interface, people: Pick<ProjectPeople, 'list'>) => people.list().find((p) => isWith(chat, p));
@@ -602,7 +607,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       const person = people.get(args.to);
       if (!person?.team) throw new Refused('Questions like this go to the team.');
       const chats = interfaces.list(project).filter(interfaces.live);
-      const target = chatWith(person, chats) ?? teamPlace(chats, knowledge) ?? (person.admin ? chats.find((c) => c.builtIn) : undefined) ?? chat;
+      const target = chatWith(person, chats) ?? teamPlace(chats, knowledge) ?? (person.admin ? ownLine(chats, interfaces) : undefined) ?? chat;
       const timeZone = validTimeZone(knowledge.setting('time_zone', target.slug));
       const wake = wakeups.set({ project, interfaceId: target.id, issue: args.issue ?? null, due: afterQuietHours(clock.now(), knowledge.setting('quiet_hours', target.slug), timeZone), reason: `Looking back, you wanted to ask ${person.name} (${person.id}): ${args.question}`, skipIf: 'never' });
       return `It will be asked in ${target.slug} (${wake.id}).`;
