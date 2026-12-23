@@ -116,3 +116,13 @@ test('a private chat is the admin\'s only when the app is the same too', async (
   assert.equal(personIn(chat, t.people)?.id, t.p.tunde);
   await t.app.close();
 });
+
+test('what it did elsewhere, with everything it read there, is told only to the admin', async () => {
+  const t = await withIssue();
+  await t.admin('Between us, about #1: Ada was refunded 900,000 by mistake.');
+  assert.doesNotMatch(await t.fromSupport(use('my_records', { about: '#1' }), use('my_records', { chat: 'terminal' }), use('my_records', {})), /900,000/);
+  let own = '';
+  await t.admin('what did you do in the support group?', [use('my_records', { chat: 'support-group' }), (c) => { own = lastResult(c); return done(); }]);
+  assert.match(own, /I paid but no camp ID/);
+  await t.app.close();
+});

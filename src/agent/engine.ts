@@ -336,7 +336,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     }
   };
   const sightFor = (chat: Interface, lookingBack: boolean) => sightOf({
-    project: chat.project, chat, interfaces, knowledge: parts.knowledge(chat.project), board: parts.board(chat.project), people: projects.people(chat.project), toldIn: (item) => store.learned.messages(chat.project, item), lookingBack,
+    project: chat.project, chat, interfaces, knowledge: parts.knowledge(chat.project), board: parts.board(chat.project), people: projects.people(chat.project), toldIn: (item) => store.learned.messages(chat.project, item), runs: (interfaceId, limit) => store.runs(chat.project, interfaceId, limit), lookingBack,
   });
   const looks = (project: string, slug?: string): Looks => ({
     timeZone: validTimeZone(parts.knowledge(project).setting('time_zone', slug)), contact: (c) => interfaces.contact(project, c),

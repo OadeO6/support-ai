@@ -5,13 +5,19 @@ import type { Interface, Interfaces, Message, StoredFile } from '../interfaces/i
 import type { Knowledge, MemoryItem, Place } from '../knowledge/index.ts';
 import type { ProjectPeople } from '../projects/index.ts';
 import { personIn } from './places.ts';
+import type { Run } from './store.ts';
+
+/** The short name of the chat a text is for, if it is for only one. */
+const placeOf = (path: string) => path.match(/^interfaces\/([^/]+)\//)?.[1];
 
 export type Sight = ReturnType<typeof sightOf>;
 
-export function sightOf({ project, chat, interfaces, knowledge, board, people, toldIn, lookingBack }: {
+export function sightOf({ project, chat, interfaces, knowledge, board, people, toldIn, runs, lookingBack }: {
   project: string; chat: Interface; interfaces: Interfaces; knowledge: Knowledge; board: Board; people: ProjectPeople;
   /** The messages that told people about something learned, or asked a yes for it. */
   toldIn: (item: string) => string[];
+  /** What the bot did in this project before. Newest first. */
+  runs: (interfaceId: string | undefined, limit: number) => Run[];
   lookingBack: boolean;
 }) {
   /** The admin may see everything in their project, where they are alone with the bot. */
@@ -40,7 +46,11 @@ export function sightOf({ project, chat, interfaces, knowledge, board, people, t
     searchItems: (words: string, limit: number) => visible(knowledge.searchItems(words, limit)),
     waiting: () => visible(knowledge.waiting()),
     /** The project's texts and those of this chat. What the admin wrote for another chat can be about the people in it. */
-    text: (path: string) => { const place = path.match(/^interfaces\/([^/]+)\//)?.[1]; return withAdmin || place === undefined || place === chat.slug ? knowledge.read(path) : undefined; },
+    text: (path: string) => { const place = placeOf(path); return withAdmin || place === undefined || place === chat.slug ? knowledge.read(path) : undefined; },
+    /** Words behind something that is being corrected here are named, also those for another group. Not what was written for someone's private chat. */
+    mayName: (path: string) => { const place = placeOf(path); return withAdmin || place === undefined || place === chat.slug || interfaces.list(project).some((c) => c.slug === place && c.kind === 'group'); },
+    /** What it did before, with everything it was shown then, so only here. */
+    records: (limit: number) => runs(withAdmin ? undefined : chat.id, limit),
     /** What happened to an issue. That it said something elsewhere is shown, but not the words. */
     log: (issue: number): LogEntry[] => board.log(issue).filter((e) => e.action !== 'memory').map((entry) => {
       const { text, ...rest } = (entry.action === 'said' ? entry.after : {}) as { text?: string; message?: string };

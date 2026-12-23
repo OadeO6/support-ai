@@ -44,7 +44,7 @@ export type RunContext = {
   skills: Skill[];
   /** The version of each issue as this run last saw it, so it can't overwrite what another chat wrote meanwhile. */
   shown: Map<number, number>;
-  /** What the bot did in this project before, in any chat. Newest first. */
+  /** What the bot did in this project before, in any chat, for code to look something up in. What the AI may read is in `sight`. */
   records: (limit: number) => Run[];
   /** What to tell the team it learned, and what to tell the admin about their instructions. The engine sends these. */
   learned: { item: string; tell: string }[];
@@ -252,7 +252,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     const step = run.records(60).flatMap((r) => [...r.steps].reverse()).find((s) => !s.refused && ['create_issue', 'send_message', 'update_issue', 'react', 'wake_me'].includes(s.tool) && about(s));
     // The marks may have moved since, and the words may have been changed already.
     const now = knowledge.words();
-    return (step?.words ?? []).flatMap((w) => { const still = [...now.paragraphs, ...now.rules].find((x) => x.path === w.path && x.text === w.text); return still ? [`${still.id} ${restingLine(still, nameOf)}`] : []; });
+    return (step?.words ?? []).flatMap((w) => { const still = [...now.paragraphs, ...now.rules].find((x) => x.path === w.path && x.text === w.text); return still ? [sight.mayName(still.path) ? `${still.id} ${restingLine(still, nameOf)}` : `${still.id}, written for a private chat`] : []; });
   };
   const later = (value: string): Date => {
     const length = duration(value);
@@ -360,7 +360,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       const text = (r: Run) => `${r.saw.replace(/<other_open_issues>[\s\S]*?<\/other_open_issues>/, '')} ${JSON.stringify(r.steps)} ${r.note}`;
       const word = about?.replace(/^(\d+)$/, '#$1');
       const wanted = word && new RegExp(`${word.replace(/[^\w#]/g, '')}\\b${word.startsWith('#') ? `|"(issue|duplicate_of)":${word.slice(1)}\\b` : ''}`);
-      const found = run.records(400).filter((r) => (only ? r.interfaceId === only : wanted || r.interfaceId !== chat.id) && (!wanted || wanted.test(text(r)))).slice(0, 8);
+      const found = sight.records(400).filter((r) => (only ? r.interfaceId === only : wanted || r.interfaceId !== chat.id) && (!wanted || wanted.test(text(r)))).slice(0, 8);
       return found.reverse().map((r) => runText(r, r.interfaceId === 'look-back' ? 'looking back over finished work' : `in ${chatName(r.interfaceId)}`, look.timeZone, nameOf)).join('\n\n') || 'There are no records of that. You may not have been running, or it was never shown to you.';
     }),
 
