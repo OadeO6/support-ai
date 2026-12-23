@@ -32,14 +32,28 @@ An interface is a group or direct chat the bot is allowed to use.
 
 These three are where the admin [asks why](asking-why.md), corrects the bot and [works on instructions](instructions/writing-with-the-bot.md) with it.
 
+**Agreed 2026-12-23:** each is a conversation of its own, and so is the admin's private chat. What the bot knows is shared: memory, skills, instructions, the draft and the issues. From any of these places it can also look up what was said in every other chat, so "What did I ask you on WhatsApp this morning?" has an answer. A correction made in one holds everywhere.
+
 **Proposed**
 
-- **The three share one conversation.** Something asked on WhatsApp can be continued on the web. A reply goes to where the question came from, and the web shows where something was said when that changes. Asked of the owner on 2026-12-23. Until they answer, each keeps its own history.
 - There is no "new chat". Older parts are shortened for the AI, but stay readable and searchable.
 - On the web it is a page, and a panel beside any other page. Each message says what is open there, such as an issue or some selected words. That is information for the bot, never an instruction.
 - Team members who aren't the admin don't have it for now.
 
 How to open the terminal is in [command line](../architecture/command-line.md).
+
+## What stays in a chat
+
+Everywhere else, code makes sure that what was said in a chat can't be found from another one, whatever someone asks the bot to do.
+
+| | In a group or a team member's chat | Where only the admin reads |
+|---|---|---|
+| Messages, and files sent with them | Only those of this chat | Every chat |
+| What it learned about one chat | Only this chat | Every chat |
+| Issues, with their details, notes and files | All | All |
+| What it did and why | No | Yes |
+
+So a file can be opened from another chat once it is on an issue.
 
 ## What is set for each one
 

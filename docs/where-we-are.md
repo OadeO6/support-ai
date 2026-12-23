@@ -11,9 +11,10 @@ Updated 2026-12-23. Read this first if you are picking the project up in a new s
 - **The terminal:** every project has one, where its admin talks to the real bot with `support chat`. It is not a simulation. See [command line](architecture/command-line.md).
 - **Writing instructions together:** in the terminal, the bot works out with the admin how it should behave, and writes a draft that takes effect only when they accept it. See [engine](architecture/engine.md#working-out-instructions).
 - **To repeat:** `support try`, `try learn` and `try owner`, once the ChatGPT allowance is back. It ran out while checking the terminal, which every chat's instructions now mention.
-- **Being changed since 2026-12-23:** the owner rejected the first dashboard designs. Instructions are now [plain text](product/instructions/README.md), and issues have [free details](product/issue-board/issue.md). Both are built. The web interface and the pages wait for the owner's answer on the new drawings. The [todo](todo/README.md#4-instructions-as-text-flexible-issues-and-the-web-interface) says how far the code is.
+- **Being changed since 2026-12-23:** the owner rejected the first dashboard designs. Instructions are now [plain text](product/instructions/README.md), and issues have [free details](product/issue-board/issue.md). Both are built. The [todo](todo/README.md#4-instructions-as-text-flexible-issues-and-the-web-interface) says how far the code is.
 - **Two sessions work on this:** the design session draws in Figma, and the main session does the documents and code. Each asks the other before changing what they share.
-- **Not built:** simulator, dashboard, WhatsApp connection, learning from an exported chat or document.
+- **The dashboard:** signing in, projects and the Issues pages are built. Start them with `support web`. The other pages are [drawn](product/dashboard-design.md) and come next. Work goes on in the branches `build` and `design`, and [work/](work/README.md) says where each stands.
+- **Not built:** simulator, WhatsApp connection, learning from an exported chat or document.
 - **Set up:** Node 24 in `.tools/node`, for this project only (put it first in `PATH`). Git is local to this server, with no remote.
 
 ## Important to know
@@ -24,7 +25,7 @@ Updated 2026-12-23. Read this first if you are picking the project up in a new s
 - Everything must work with more than one chat app. WhatsApp comes first, through the [simulator](architecture/simulator.md).
 - The owner wants groundwork finished in one session before splitting work between sessions. A forked session named `issue-board` was started and stopped before writing anything.
 - **One area at a time, done well.** The engine is finished and tested before anything else starts.
-- **Web pages are designed first.** Before building the simulator or dashboard, put the designs in the owner's Figma for approval. The dashboard has [its own file](https://www.figma.com/design/UIELiwmj7i36kZmJr29zaG/Untitled?node-id=0-1), given on 2026-12-23, and its [brief](product/dashboard-design.md). An [earlier file](https://www.figma.com/design/MmlFjnXHKEIBw2BdlfpeAI/Untitled) was given for web designs in general.
+- **Web pages are designed first**, in the owner's Figma. On 2026-12-23 they said to start building from the new drawings. The dashboard has [its own file](https://www.figma.com/design/UIELiwmj7i36kZmJr29zaG/Untitled?node-id=29-706), given on 2026-12-23, and its [brief](product/dashboard-design.md). An [earlier file](https://www.figma.com/design/MmlFjnXHKEIBw2BdlfpeAI/Untitled) was given for web designs in general.
 - Follow Hermes's approach where it fits. Provider terms are handled later.
 
 ## Next

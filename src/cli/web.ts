@@ -1,13 +1,21 @@
 // The pages and the bot together, in one program, because only one may use the data at a time.
 import { serve } from '@hono/node-server';
+import { execFile } from 'node:child_process';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { openApp } from '../app.ts';
 import { createDashboard } from '../dashboard/index.ts';
 import { DATA, loadModels } from './config.ts';
 
 export type WebOptions = { port: number; /** Where it listens. Only this computer, unless someone chooses otherwise. */ host: string; /** Prints a new link for the owner, for a first account or a forgotten password. */ link: boolean };
 
+const ROOT = join(import.meta.dirname, '..', '..');
+/** Made anew at every start, in about two seconds, so the pages always fit the server they came with. */
+const makePages = () => promisify(execFile)(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { cwd: join(ROOT, 'web') });
+
 export async function openWeb({ port, host, link }: WebOptions): Promise<void> {
   const { models, order } = await loadModels();
+  await makePages();
   const app = openApp({ dataFolder: DATA, models, modelOrder: order });
   const pages = createDashboard(app);
   const address = `http://${host.includes(':') ? `[${host}]` : host}:${port}`;

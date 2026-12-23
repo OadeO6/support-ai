@@ -7,6 +7,7 @@
 | `support` | Opens the chat in your default project. The first time, it asks a few questions and makes one |
 | `support chat camp` | Opens the project called Camp |
 | `support chat "what is still open?"` | Asks one thing and prints the answer |
+| `support web` | Opens the pages, with the bot running, at an address only this computer can reach. The first time, it prints a link to create your account. `--link` prints one for a new password |
 | `support projects` | Lists your projects. ★ marks the default |
 | `support projects new Conference` | Makes a project and opens it |
 | `support projects default Camp` | Camp opens first from now on |

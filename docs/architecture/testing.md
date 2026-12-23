@@ -8,4 +8,5 @@
 - **Learning:** checks that a one-time go-ahead doesn't become a rule, and that a correction changes what happens next time.
 - **Chat app surprises:** a group changing its ID, an anonymous admin replying "approve", and messages arriving after downtime.
 - **Compaction:** after shortening a conversation, the bot still knows who is waiting for what.
+- **Pages:** a real browser presses the buttons, against a made-up project in memory. `node tests/dashboard/sample.ts 4799` opens the same project to look at.
 - **Fake clock:** lets tests check reminders without waiting.

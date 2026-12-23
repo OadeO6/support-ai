@@ -6,46 +6,22 @@ Updated 2026-12-23. Code and documents. The plan for the whole product is in [to
 
 | Piece | Status |
 |---|---|
-| Defects found by the independent review of today's code | Fixed, each with a test. The reviewer checks them again with the pages |
-| One-time links as the only way to get an account | Built and tested |
-| Issue board over HTTP | Written, not tested |
-| Issue pages, with React and shadcn | Parts installed. No page yet |
+| Signing in, projects, and the Issues pages | Built and tested on branch `build`. Compared with the drawings twice. An independent reviewer is reading it |
+| What is said in one chat stays there | Fixed and tested. Before this, a group could reach the admin's terminal and private chats through the bot |
+| The Assistant page | Next |
 
-**From the review, 20 defects**
-
-- [x] 1. A draft can take effect without being seen
-- [x] 2. Private instructions quoted in the team group
-- [x] 3. "Refused" said after the change was saved
-- [x] 4. "Needs approval" dropped, or cleared by someone outside the team
-- [x] 6. A rule with a list of exceptions is cut into separate rules
-- [x] 7. Leaving out one change alters paragraphs nobody touched
-- [x] 8. Different names merged into one, and a value lost
-- [x] 9. One chat overwrites what another just wrote in a description
-- [x] 10. Someone outside the team undoes what the team settled
-- [x] 11. Wrong count of how often someone was asked
-- [x] 12. An accepted setting has no effect
-- [x] 13. Rule numbers change
-- [x] 14. Clashes and left-out changes forgotten
-- [x] 15. Undo leaves an issue in a state that can't be
-- [x] 17. Refusals that mislead
-- [x] 18. The record of what was behind an action can be wrong
-- [x] 19. Descriptions lose their structure, and long ones are cut
-- [x] 20. Labels in other scripts can't have a playbook
-
-5 and 16 are about data saved before 23 December. There is none: the owner's project has no instructions and no issues. So nothing is built for them.
+To look at the pages with made-up data: `npm run build`, then `node tests/dashboard/sample.ts 4799` on this branch. For the real thing: `support web`.
 
 ## Next
 
-1. Test the server, then build the board, the issue page and the assign menu
-2. Compare them with the drawings, using Chrome DevTools, at 1440 and 390 wide
-3. An independent review, then show the owner
-4. The Assistant page
+1. Fix what the reviewer finds, then merge into `main` and show the owner
+2. The Assistant, as a page and a panel
+3. Interfaces and Instructions with the draft, then Settings with publishing, then People and Learned
 
 ## Open questions
 
 | Asked | Question | Without an answer |
 |---|---|---|
-| The owner, twice | One shared conversation for web, terminal and their WhatsApp? | Built shared, and easy to switch back |
 | The owner | Replaying the older stories with a real AI uses their Claude plan. May I? | Only the new parts are replayed |
 
 ## Found, for later
@@ -55,6 +31,12 @@ Updated 2026-12-23. Code and documents. The plan for the whole product is in [to
 - Renaming and merging labels
 - "A wait is late after" as a setting. It is 3 days in code now
 - The admin's instructions for another chat are not in view when the assistant writes there
+- **Quiet hours, with the set-up pages:** telling the team what was learned, and asking about something risky, ignore them. The look at forgotten issues reads only the project's hours, not an interface's own
+- **Archived projects** are left out of the list and can't be opened. They should be readable, and archiving can't be undone
+- **Removing access** unlinks someone from one project. Their account and other projects stay
+- Until a chat app works, no project can be published. The page has to say so
+- One box for every link: a new person, a new password, and from the assign menu
+- After assigning with the keyboard, the card moves and the place in the list is lost
 
 ## Mistakes not to repeat
 
@@ -66,24 +48,11 @@ Updated 2026-12-23. Code and documents. The plan for the whole product is in [to
 | Started building pages on code that nobody else had checked | Review each piece before building on it |
 | Tested only the case that works | For each rule, also test who must not be able to, twice at once, and other scripts |
 | Worked in the folder that runs the owner's `support` command | Own branch and folder. Main gets finished work only |
+| Save buttons that sent nothing, which no screenshot shows | A `Button` in a form needs `type="submit"`. A test presses every button |
+| Called a failing test "too quick" | Look at what really happened. It had found that typing after a drop was lost |
+| Held back what was learned, but not the messages it came from | For each thing kept private, list every way to reach it, and test each |
 
 ## Done
 
 - 2026-12-23: instructions as plain text, issues for any business (e5a145e, ae58fcc)
-
-## Where the Issues pages stand (2026-12-23)
-
-They run and are committed on branch `build`, not merged into `main`. To look at them with made-up data: `npm run build` in `web/`, then `node tests/dashboard/sample.ts 4799` in the main folder of this branch.
-
-Open:
-
-- The page test "dragging a card asks what it has to know" fails, at a different step from run to run. By hand in the same browser, assigning and resolving by dragging both work. Find out whether only the test is too quick, or a second drag right after the first can go wrong.
-- A card that is urgent, waiting, labelled and has files cuts what it waits for down to one letter ("P 3 days").
-- No independent review yet: is it standard, does it have issues, does it look like slop. It should also check the 18 fixes again.
-- Not compared with the drawings by the design session. Not tried: Chrome DevTools checks, keyboard only, 60 issues, `support web` on a real data folder.
-- The documents don't describe the pages yet, and the design branch at 5cfcf4c isn't merged.
-
-Mistakes not to repeat:
-
-- A `Button` in a form needs `type="submit"`. Without it nothing is sent, and no screenshot shows that. Press the buttons in a test.
-- A link that covers a card stops the drag library from starting a drag, unless `preventActivation` allows it.
+- 2026-12-23: 18 of the 20 defects from the first review (c42f2e7). The other two are about data saved before that day, and there is none

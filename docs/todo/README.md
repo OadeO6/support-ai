@@ -53,13 +53,14 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 
 The pages are listed in the [design brief](../product/dashboard-design.md#pages), plus sign up, sign in and the project list.
 
-- [ ] Design in Figma, then approval
-- [ ] Board and issue pages
-- [ ] Setting up a project from start to published
-- [ ] Editing the two texts, with older versions, the draft and templates
-- [ ] The assistant, as a page and a panel
-- [ ] Each interface's conversation as the bot saw it
-- [ ] AI accounts from the browser, not only the terminal
+- [x] Design in Figma. The owner said to start with it, and looks at each part as it is built
+- [x] Getting in: one-time links, sign in, the project list, a new project
+- [x] Board, lists, one issue, search, filters, a new issue. On a computer and a phone, light and dark
+- [ ] The Assistant: the web interface, as a page and a panel
+- [ ] Interfaces and Instructions: both texts, older versions, the draft, and each conversation as the bot saw it
+- [ ] Settings: publishing, quiet hours, AI accounts and their state
+- [ ] People and Learned
+- [ ] The first steps shown in an empty project
 
 ## 4. Instructions as text, flexible issues, and the web interface
 
@@ -76,7 +77,7 @@ What the pages need underneath.
 - [x] Working on instructions from every interface only the admin uses
 - [x] An issue's description, details, labels and list of what it waits for, tried with a camp and a parcel company
 - [ ] Renaming and merging labels, and a setting for when a wait is late
-- [ ] The web interface, and one shared conversation if the owner agrees
+- [x] Each chat is a conversation of its own, and only the admin can look into the others
 
 ## 5. WhatsApp connection
 

@@ -1,6 +1,6 @@
 # Dashboard design brief
 
-**Where:** the owner's [dashboard Figma file](https://www.figma.com/design/UIELiwmj7i36kZmJr29zaG/Untitled?node-id=0-1). Nothing is built until they approve.
+**Where:** the owner's [dashboard Figma file](https://www.figma.com/design/UIELiwmj7i36kZmJr29zaG/Untitled?node-id=29-706). The page "New design 1: Screens" is the one being built.
 
 **Third round, agreed 2026-12-23.** The owner rejected the first two rounds. A new generation is drawn on a fresh Figma page, and the old pages are left as they are. The design session and the main session researched it separately, then agreed on this page.
 
@@ -35,6 +35,21 @@ One web app for the team behind a support bot. The bot sits in chat groups, reco
 7. **Settings:** time zone, quiet hours, wake-ups, AI accounts, connections to chat apps
 
 On screen the bot is called **Assistant**. In a conversation it goes by the name the project gave it.
+
+## Added or changed since we agreed
+
+Where drawing or building showed something better, with the reason. Tell us if you want one of them back.
+
+| What | Why |
+|---|---|
+| Resolved stays a column on the board, for this week | Dropping a card there is how you resolve it |
+| Red also marks something that failed | It means "look at this now" in both cases |
+| Previous and next issue, and Ctrl K to search | Working through a list without going back each time |
+| Projects show how many issues wait for you | So you open the right one first |
+| Closing as a duplicate offers issues by the same person and ones that look alike | Finding the first one is most of the work |
+| An account comes only from a one-time link | Nobody can sign up by themselves, and no email service is needed |
+| A related issue is just there, without confirming | It changes nothing by itself, and can be removed |
+| React with shadcn components instead of htmx | You asked for shadcn |
 
 ## What the assistant can show in a conversation
 

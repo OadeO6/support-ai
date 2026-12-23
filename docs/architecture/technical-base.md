@@ -12,10 +12,10 @@
 | **Knowledge** | Markdown documents per project | People can read and edit them, and so can the AI |
 | **Files** | A folder on the server now, Cloudflare R2 once we have an account | Same functions either way |
 | **PDFs** | `unpdf` with `@napi-rs/canvas`, for page images and text | Installs only in this project. Runs in a separate worker with a time and memory limit, because files come from strangers |
-| **Dashboard** | Web pages from the same application, with `hono` and `htmx` | No separate front end to build. Works on phones |
+| **Dashboard** | `hono` serves it from the same application. The pages are React with [shadcn](https://ui.shadcn.com) components, in `web/` | The owner asked for shadcn. The pages take their types from the server's own code, so the two can't drift apart |
 | **Running it** | One service on the current server, restarted automatically | Ready now |
 
-All the libraries above are free to use: MIT, or 0BSD for `htmx`. `unpdf` includes Mozilla's PDF.js (Apache 2.0).
+All the libraries above are free to use, under MIT. `unpdf` includes Mozilla's PDF.js (Apache 2.0).
 
 ## Why SQLite and not Postgres
 
@@ -32,7 +32,10 @@ src/
   media/         files, PDFs
   agent/         context, tools, running Pi
   accounts/      AI logins, limits, switching
-  dashboard/     web pages
+  dashboard/     what the web pages ask for: signing in, issues, live changes
+web/             the web pages
+  src/features/  one folder for each part: issues, entry, shell
+  src/components/ what several parts use, with shadcn's in ui/
 projects/camp/   guide.md, lessons.md, skills/, people and interface settings
 tests/           sample conversations and checks
 ```

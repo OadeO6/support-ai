@@ -13,7 +13,8 @@
     "practice": "node tests/live/practice.ts",
     "try": "node src/cli/try.ts",
     "test": "node --test --test-force-exit --test-timeout=20000 --test-concurrency=4 \"tests/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "build": "npm run build -w web",
+    "typecheck": "tsc --noEmit && npm run typecheck -w web"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.11.0",

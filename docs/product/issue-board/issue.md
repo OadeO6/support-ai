@@ -17,7 +17,7 @@
 | **Labels** | None, one or several, in the project's own words | Bot or team |
 | **Urgent** | Yes or no | Team, or the bot when its instructions or skills say so |
 | **Needs approval** | A tag. Any team member can remove it or mark it approved | Bot or team |
-| **Related issues** | Similar to #031 | Bot suggests, team confirms |
+| **Related issues** | Similar to #031 | The bot links them with one line saying why. The team can add or remove one |
 | **Resolution** | Camp ID reissued | Team's words, tidied by the bot |
 
 ## The description
