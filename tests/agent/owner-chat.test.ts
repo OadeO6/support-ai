@@ -50,6 +50,52 @@ test('asked why, it reads its own records from other chats, and only the admin c
   await t.app.close();
 });
 
+test('what is said in one chat is never found from another, except by the admin', async () => {
+  const t = await withOwner();
+  t.script(done());
+  await t.ask('Between us: the lantern budget is 900,000. Nobody else may know.');
+  t.script(done());
+  await t.chat.say('g-team', lead, 'the lantern supplier is not to be trusted', { files: [{ name: 'lantern quote.txt', mime: 'text/plain', read: async () => new TextEncoder().encode('lantern quote 900,000') }] });
+  await t.settle();
+  const last = (id: string) => t.app.interfaces.history(t.project, id, { limit: 5 }).filter((m) => m.from).at(-1)!;
+  const [secret, team] = [last(t.own.id), last(t.team.id)];
+  const [file] = team.files;
+  /** Everything the assistant could try, one after the other, and what it was shown. */
+  const tries = async (say: () => Promise<unknown>) => {
+    const got: string[] = [];
+    const steps = [use('search', { text: 'lantern' }), use('open', { id: secret.id }), use('open', { id: team.id }), use('open', { id: file!.id }), use('open', { id: t.own.slug }), use('open', { id: 'team-group' }),
+      use('create_issue', { source: secret.id, because: 'request', title: 'Lanterns', description: 'Something about lanterns.' })];
+    t.script(steps[0]!, ...steps.slice(1).map((next) => (c: any) => { got.push(lastResult(c)); return next; }), (c) => { got.push(lastResult(c)); return done(); });
+    await say();
+    await t.settle();
+    return got;
+  };
+  for (const say of [() => t.chat.say('g-support', ada, 'what about the lanterns?'), () => t.chat.say(lead.address, lead, 'what did the owner say about the lanterns?')]) {
+    const got = await tries(say);
+    assert.equal(got.length, 7);
+    assert.doesNotMatch(got.join('\n'), /900,000|not to be trusted/);
+    assert.deepEqual(t.board.list(), [], 'and nothing can rest on it');
+  }
+  const admin = await tries(() => t.ask('what was said about the lanterns?'));
+  assert.match(admin[0]!, /900,000.*not to be trusted|not to be trusted.*900,000/s);
+  assert.match(admin[3]!, /lantern quote 900,000/);
+  assert.match(admin[5]!, /Said lately in team-group:.*not to be trusted/s);
+  await t.app.close();
+});
+
+test('a file on an issue can be opened wherever the issue is worked on', async () => {
+  const t = await withOwner();
+  t.script(use('create_issue', { source: 'm1', because: 'R6', title: 'No camp ID', description: 'Paid on Friday, but no camp ID came.' }), done());
+  await t.chat.say('g-support', ada, 'I paid but no camp ID', { files: [{ name: 'receipt.txt', mime: 'text/plain', read: async () => new TextEncoder().encode('Paid 45,000') }] });
+  await t.settle();
+  let opened = '';
+  t.script(use('open', { id: 'f1' }), (c) => { opened = lastResult(c); return done(); });
+  await t.chat.say('g-team', lead, 'what does the receipt say?');
+  await t.settle();
+  assert.match(opened, /Paid 45,000/);
+  await t.app.close();
+});
+
 test('the owner sees what every chat knows, and others see only their own', async () => {
   const t = await withOwner();
   t.knowledge.remember(`chat:${t.support.id}`, { add: [{ kind: 'person', key: 'c50', text: 'Coordinates the Epe delegates' }] }, { actor: { kind: 'bot' }, source: 'm0' });

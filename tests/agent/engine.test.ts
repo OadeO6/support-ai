@@ -232,7 +232,7 @@ test('nothing is called refused when it was saved: what could not be added is sa
     (c) => { seen.push(lastResult(c)); return done(); });
   await t.chat.say('g-support', ada, 'my brother and I have no camp ID');
   await t.settle();
-  assert.match(seen[0]!, /The issue is saved\. Only this part was not: There is no file \\"f9\\"\. A \\"ref\\" item needs a key/);
+  assert.match(seen[0]!, /The issue is saved\. Only this part was not: There is no file \\"f9\\" here\. A \\"ref\\" item needs a key/);
   assert.match(seen[1]!, /Nothing new was opened\. You already opened this from the same message:\\n#1/);
   assert.match(seen[2]!, /#2 \| Her brother has none/);
   assert.equal(t.board.list().length, 2);

@@ -164,6 +164,8 @@ export interface Board {
   /** One line on what is in a file. The bot's gives way to a person's. */
   describeFile(number: number, file: string, summary: string, change: Change): void;
   files(number: number): IssueFile[];
+  /** Whether a file is on any issue. */
+  hasFile(id: string): boolean;
   /** How many files each issue has, for lists. */
   fileCounts(): Map<number, number>;
   duplicatesOf(number: number): number[];

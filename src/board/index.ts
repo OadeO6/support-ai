@@ -451,6 +451,7 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
     labels: labelsInUse,
     detailLabels: detailLabelsInUse,
 
+    hasFile: (id) => db.prepare('SELECT 1 FROM board_files WHERE project = ? AND id = ? LIMIT 1').get(project, id) !== undefined,
     files: (number) => db.prepare('SELECT id, issue, name, mime, at, summary, summaryBy FROM board_files WHERE project = ? AND issue = ? ORDER BY at, id').all(project, number) as IssueFile[],
 
     log(number) {

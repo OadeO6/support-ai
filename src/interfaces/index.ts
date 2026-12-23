@@ -263,11 +263,12 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
         .all(project, idOf('i', interfaceId), after ? idOf('m', after) : 0, before ? idOf('m', before) : Number.MAX_SAFE_INTEGER, limit);
       return rows.map(toMessage);
     },
-    search(project, text, limit = 20) {
+    search(project, text, { limit = 20, interfaceId } = {}) {
       const query = anyWord(text);
       if (!query) return [];
       return db.prepare(`SELECT messages.* FROM messages_text JOIN messages ON messages.id = messages_text.rowid
-        WHERE messages_text MATCH ? AND messages.project = ? ORDER BY bm25(messages_text) LIMIT ?`).all(query, project, limit).map(toMessage);
+        WHERE messages_text MATCH ? AND messages.project = ? AND (? IS NULL OR messages.interface = ?) ORDER BY bm25(messages_text) LIMIT ?`)
+        .all(query, project, ...Array(2).fill(interfaceId === undefined ? null : idOf('i', interfaceId)), limit).map(toMessage);
     },
     contact: (project, id) => contactById(project, idOf('c', id)),
     contacts(project, interfaceId) {
@@ -282,6 +283,7 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
       if (!message || reactor === undefined) return message?.from;
       return message.reactions.find((r) => r.by && (r.by.id === reactor || r.by.person?.id === reactor))?.by ?? undefined;
     },
+    sentWith: (project, fileId) => { const row = fileRow(project, fileId); return row?.message ? messageById(project, row.message) : undefined; },
     file: (project, fileId) => { const row = fileRow(project, fileId); return row && toFile(row); },
     async saveFile(project, { name, mime, data }) {
       if (data.byteLength > MAX_FILE) throw new Refused('That file is too large. The most is 20 MB.');

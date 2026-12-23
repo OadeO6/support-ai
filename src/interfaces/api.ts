@@ -100,12 +100,14 @@ export interface Interfaces {
   message(project: string, id: string): Message | undefined;
   /** Oldest first. The latest ones, or with `after`, the ones that came right after it. */
   history(project: string, interfaceId: string, options?: { limit?: number; after?: string; before?: string }): Message[];
-  search(project: string, text: string, limit?: number): Message[];
+  search(project: string, text: string, options?: { limit?: number; /** Only what was said in this chat. */ interfaceId?: string | undefined }): Message[];
   contact(project: string, id: string): Contact | undefined;
   contacts(project: string, interfaceId?: string): Contact[];
   /** Who stands behind a source: whoever wrote 'm870', or for 'm870/c17' whoever reacted to it. Null for the bot. */
   saidBy(project: string, source: string): Contact | null | undefined;
   file(project: string, fileId: string): StoredFile | undefined;
+  /** The message a file came with. A file added on a page has none. */
+  sentWith(project: string, fileId: string): Message | undefined;
   /** Keeps a file someone added on a page, which has no message. */
   saveFile(project: string, file: { name: string; mime: string; data: Uint8Array }): Promise<StoredFile>;
   readFile(project: string, fileId: string): Promise<{ file: StoredFile; data: Uint8Array } | undefined>;
