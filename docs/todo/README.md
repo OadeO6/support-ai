@@ -15,7 +15,7 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 |---|---|---|---|
 | 1 | Bot engine | Done | Built, with memory, learning and a terminal for every project. Tested with a real AI |
 | 2 | Simulator | Agreed in words. Screens needed | Not started. A simple practice chat exists in the terminal |
-| 3 | Dashboard | [Drawn in Figma](../product/dashboard-design.md), second round under way | The board, accounts, projects and people work underneath. No pages |
+| 3 | Dashboard | [Drawn in Figma](../product/dashboard-design.md), two rounds. Waiting for the owner's approval | The board, accounts, projects and people work underneath. No pages |
 | 4 | Inspector | Agreed in words. Screen needed | What the bot did is recorded, and the admin can ask the bot about it. No separate session yet |
 | 5 | WhatsApp connection | Mostly done | Not started |
 | 6 | Running it for real | To decide | Not started |

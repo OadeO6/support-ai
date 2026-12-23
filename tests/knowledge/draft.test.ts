@@ -107,5 +107,6 @@ test('the advice finds what would not work, and is silent about the camp', () =>
   assert.deepEqual(notAdded(['rules.md', 'interfaces/choir/rules.md', 'interfaces/choir/brief.md', 'interfaces/team-group/brief.md'], chats), ['choir']);
   assert.match(look({ 'interfaces/team-group/rules.md': '**S1 · Mine**\n- **When:** a\n- **Do:** b\n- **Strength:** must' }), /^$/);
   assert.match(look({ 'interfaces/support-group/rules.md': `${camp['interfaces/support-group/rules.md']}\n\n${[12, 13, 14].map((n) => `**S${n} · More**\n- **When:** a\n- **Do:** b\n- **Strength:** must`).join('\n\n')}` }), /21 rules apply together/);
+  assert.match(look({ 'brief.md': 'Kemi (@p2) leads.' }), /names someone by their ID/);
   assert.match(look({ 'timings.md': 'Wait a bit' }), /timings must be a table/);
 });

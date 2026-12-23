@@ -89,6 +89,7 @@ export function advice(paths: string[], read: (path: string) => string | undefin
   for (const path of paths.filter((p) => read(p))) {
     const content = read(path)!;
     const chat = path.match(/^interfaces\/([^/]+)\//)?.[1];
+    if (/(^|\W)@?[pc]\d+\b/.test(content.replace(/\*\*[^*]+\*\*/g, ''))) found.push(`${path}: it names someone by their ID. Write their name instead.`);
     if (path.endsWith('timings.md') && !content.includes('|')) found.push(`${path}: timings must be a table with a name and a value, or they can't be found.`);
     if (!/(^|\/)(rules|guardrails)\.md$/.test(path)) continue;
     const rules = findRules(path, content);

@@ -8,7 +8,7 @@ Some issues can be fixed only after a go-ahead from particular people, such as a
 
 - "Needs approval" is a tag on the issue. It informs the team and doesn't block anything.
 - The bot adds it when history or the team's guidance suggests it.
-- The group lead removes the tag or marks it approved on the board.
+- Any team member can remove the tag or mark it approved, in the chat or on the board.
 - The AI never marks something as approved by its own judgement.
 - A go-ahead is not general by default. See [one-time or always](learning.md#how-it-decides).
 

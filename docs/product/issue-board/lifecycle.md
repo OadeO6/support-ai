@@ -60,7 +60,7 @@ The bot follows up with whoever the blocker names.
 3. If they say it still isn't working, the bot reopens the issue and tags the assignee.
 
 - **Only the team can resolve an issue.** If a submitter says "it's working now", the bot asks the assignee to confirm.
-- Resolving with an open blocker makes the bot ask first. An approval that a rule requires can't be skipped.
+- Resolving with an open blocker makes the bot ask first. That includes "needs approval", which any team member can clear or mark approved.
 - Reopening keeps the same number and history.
 
 ## No reply

@@ -27,7 +27,7 @@ A web page that works well on a phone, since most of the team will use it there.
 
 - Submitters have no access.
 - People sign in with an email and password. See [setting up](../setting-up.md).
-- An approval is given in the chat, or on the board by the approver signed in as themselves. Nobody can approve for someone else.
+- **Agreed:** "Needs approval" is only a tag. Any team member can clear it or mark it approved, and the log says who did.
 
 ## Later
 

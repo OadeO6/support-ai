@@ -26,6 +26,10 @@ Code makes sure of this: only the admin's own message, written after they were s
 
 It also works for small changes. "You tag the lead too much" leads to the rule behind it, and to a draft that changes only that.
 
+## One draft for each project
+
+Work on several chats adds to the same draft, so rules that touch each other are seen together. It is the same draft in the terminal and on the dashboard: started in one, it can be finished in the other.
+
 ## Where
 
 In the project's [terminal](../interfaces.md#the-terminal) first, then on the dashboard's Instructions page. Not in groups or other people's chats.

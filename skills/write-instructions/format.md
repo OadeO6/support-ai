@@ -17,6 +17,8 @@
 
 `<chat>` is the chat's short name, as listed under "chats". For a chat that isn't added yet, use the name it will have in small letters with dashes, such as `support-group`, and tell the admin to give it that name.
 
+Write people's and chats' names as people say them, never with an ID or an @.
+
 Put a thing where it belongs once. What holds everywhere goes in the project's documents.
 
 ## A rule
