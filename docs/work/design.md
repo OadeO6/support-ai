@@ -6,7 +6,7 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 
 | Piece | Status |
 |---|---|
-| Issues, computer and phone (frames 1 to 6, 12 to 26, 38) | Drawn. Checked against the code. Reviewed, and all 19 findings dealt with. The reviewer is checking the fixes |
+| Issues, computer and phone (frames 1 to 6, 12 to 26, 38) | Drawn. Checked against the code. Reviewed: 19 findings, 17 fixed, 2 decided differently (see below). The reviewer is checking the fixes |
 | Getting in: sign in, joining by link, projects (27 to 33, 37) | The same |
 | Assistant, computer and phone (7, 34 to 36) | Drawn. Not reviewed yet |
 | Interfaces and instructions, computer (8 to 11) | Drawn. Checked against the code. No phone version |
@@ -29,6 +29,9 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 - **Related issues** come from the assistant's memory, with one line saying why. A link is just there. The team can add or remove one, and nothing has to be confirmed.
 - **Undo and telling people:** the assistant waits until the ten seconds are over.
 - **Several approvals** can be open at once. "Mark approved" and "Clear" belong to one of them.
+
+- **Resolved stays a column** on the board, this week only, although the reviewer would fold it: dragging a card there is how you resolve it.
+- **Filtering by a detail stays**, only for details that many issues share. Agreed earlier.
 
 ## Found, for later
 
