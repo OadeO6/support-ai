@@ -22,10 +22,10 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 
 | Asked | Question | Without an answer |
 |---|---|---|
-| The owner, twice | One shared conversation for web, terminal and their WhatsApp? | Built as drawn, shared, and easy to switch back |
 
 ## Answered
 
+- **The owner, 2026-12-23:** web, terminal and their WhatsApp chat are conversations of their own. Memory and most of what the assistant knows is shared, so it knows what was said in the others. Drawn in 37:1613, 39:1969, 52:4938 and the sitemap.
 - **Related issues** come from the assistant's memory, with one line saying why. A link is just there. The team can add or remove one, and nothing has to be confirmed.
 - **A shared cause** is asked as Yes or No before linking, because the assistant then stops asking each person. Similar issues need no question. Drawn in frame 34.
 - **Undo and telling people:** the assistant waits until the ten seconds are over.
@@ -48,6 +48,8 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 
 ## Found, for later
 
+- **Privacy, before any chat app goes live:** from a group, the assistant's search and "open" return the admin's private messages. Proved with a test, sent to the main session.
+- For the admin, the search finds what was said in another chat only by its words. Opening the latest messages of a chat is missing.
 - In the code, sent to the main session: archived projects can't be opened, notices about what was learned ignore quiet hours, the check for forgotten issues ignores an interface's own quiet hours.
 - Until a chat app is connected, no project can be published. The page says so (66:7331).
 - Choosing lessons when a project starts from another one.
@@ -77,6 +79,7 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 
 ## Done
 
+- 2026-12-23: drawings follow the owner's decision about separate conversations
 - 2026-12-23: the Assistant and set-up drawings are finished. Second set of built pages compared: the first twelve points are right
 - 2026-12-23: third review worked on. Built Issues pages compared at 1440 and 390, light and dark. Empty, loading and failing states drawn for the pages after Issues (47d)
 - 2026-12-23: second look at the set-up pages worked on. Audit of 91 frames and 5,076 texts: no low contrast, no wrong colours, no overlaps
