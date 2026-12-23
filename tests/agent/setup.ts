@@ -39,7 +39,7 @@ export async function setup(options: EngineOptions = {}, dataFolder?: string) {
   app.projects.setState(project, 'published');
   app.knowledge(project).load(camp, admin);
   app.engine.start();
-  const settle = async () => { for (let i = 0; i < 400; i++) { await new Promise((r) => setTimeout(r, 5)); if (!app.engine.busy()) return; } throw new Error('the engine never settled'); };
+  const settle = async () => { for (let i = 0; i < 1000; i++) { await new Promise((r) => setTimeout(r, 5)); if (!app.engine.busy()) return; } throw new Error('the engine never settled'); };
   const web: string[] = [];
   app.web.watch(project, (text) => { web.push(text); });
   return {

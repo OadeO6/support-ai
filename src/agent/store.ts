@@ -18,6 +18,8 @@ export const agentSchema: ModuleSchema = {
     CREATE TABLE message_learned (project TEXT NOT NULL, message TEXT NOT NULL, item TEXT NOT NULL, PRIMARY KEY (project, message, item));
     CREATE TABLE look_backs (project TEXT NOT NULL, subject TEXT NOT NULL, due TEXT, doneAt TEXT, PRIMARY KEY (project, subject));
     CREATE TABLE looked_over (project TEXT NOT NULL, issue INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (project, issue));
+  `, `
+    CREATE TABLE messages_later (id INTEGER PRIMARY KEY, project TEXT NOT NULL, interfaceId TEXT NOT NULL, text TEXT NOT NULL, items TEXT NOT NULL, due TEXT NOT NULL);
   `],
 };
 
@@ -38,6 +40,8 @@ export type Run = {
   tokensIn: number; tokensOut: number; cost: number;
 };
 
+export type Later = { id: number; project: string; interfaceId: string; text: string; items: string[]; due: string };
+
 export function openStore(db: Db) {
   return {
     session(project: string, interfaceId: string): Session {
@@ -57,6 +61,12 @@ export function openStore(db: Db) {
     learned: {
       add: (project: string, message: string, item: string) => { db.prepare('INSERT OR IGNORE INTO message_learned VALUES (?, ?, ?)').run(project, message, item); },
       in: (project: string, message: string) => (db.prepare('SELECT item FROM message_learned WHERE project = ? AND message = ?').all(project, message) as { item: string }[]).map((r) => r.item),
+    },
+    /** What waits until quiet hours are over. `items` are what it tells people about, or asks a yes for. */
+    later: {
+      add: (m: Omit<Later, 'id'>) => { db.prepare('INSERT INTO messages_later (project, interfaceId, text, items, due) VALUES (?, ?, ?, ?, ?)').run(m.project, m.interfaceId, m.text, JSON.stringify(m.items), m.due); },
+      due: (now: Date): Later[] => (db.prepare('SELECT * FROM messages_later WHERE due <= ? ORDER BY id').all(now.toISOString()) as any[]).map((row) => ({ ...row, items: JSON.parse(row.items) })),
+      done: (id: number) => { db.prepare('DELETE FROM messages_later WHERE id = ?').run(id); },
     },
     /** Looking back over finished work: 'issue:42', or 'night'. Kept here so a restart doesn't lose one. */
     lookBack: {

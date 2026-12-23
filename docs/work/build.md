@@ -8,14 +8,15 @@ Updated 2026-12-23. Code and documents. The plan for the whole product is in [to
 |---|---|
 | Signing in, projects, and the Issues pages | Built and tested on branch `build`. Compared with the drawings twice. An independent reviewer is reading it |
 | What is said in one chat stays there | Fixed and tested. Before this, a group could reach the admin's terminal and private chats through the bot |
-| The Assistant page | Next |
+| The Assistant page | Runs, on a computer and a phone. The design session compares it. Still missing: the search in the conversation, and the panel beside other pages |
+| Quiet hours | What was learned, and questions about something risky, now wait until they are over. Whoever writes at night is still answered |
 
 To look at the pages with made-up data: `npm run build`, then `node tests/dashboard/sample.ts 4799` on this branch. For the real thing: `support web`.
 
 ## Next
 
 1. Fix what the reviewer finds, then merge into `main` and show the owner
-2. The Assistant, as a page and a panel
+2. The rest of the Assistant
 3. Interfaces and Instructions with the draft, then Settings with publishing, then People and Learned
 
 ## Open questions
@@ -31,10 +32,11 @@ To look at the pages with made-up data: `npm run build`, then `node tests/dashbo
 - Renaming and merging labels
 - "A wait is late after" as a setting. It is 3 days in code now
 - The admin's instructions for another chat are not in view when the assistant writes there
-- **Quiet hours, with the set-up pages:** telling the team what was learned, and asking about something risky, ignore them. The look at forgotten issues reads only the project's hours, not an interface's own
 - **Archived projects** are left out of the list and can't be opened. They should be readable, and archiving can't be undone
 - **Removing access** unlinks someone from one project. Their account and other projects stay
 - Until a chat app works, no project can be published. The page has to say so
+- When the assistant asks the admin something on the web while they are on another page, nothing in the menu shows it yet
+- "Edit" and "See it in the text" on a draft, with the Instructions page
 - One box for every link: a new person, a new password, and from the assign menu
 - After assigning with the keyboard, the card moves and the place in the list is lost
 

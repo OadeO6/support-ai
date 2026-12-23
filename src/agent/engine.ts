@@ -182,12 +182,11 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     if (last === undefined) { heartbeats.set(project, now.getTime()); return; }
     if (now.getTime() - last < every) return;
     heartbeats.set(project, now.getTime());
-    if (afterQuietHours(now, knowledge.setting('quiet_hours'), validTimeZone(knowledge.setting('time_zone'))) !== now) return;
     const waiting = new Set(wakeups.pending(project).map((w) => w.issue));
     const forgotten = parts.board(project).list({ status: ['new', 'in_progress'] }).filter((issue) =>
       !waiting.has(issue.number) && now.getTime() - Date.parse(issue.updatedAt) >= every
       && now.getTime() - Date.parse(store.lookedOver(project, issue.number) ?? '1970-01-01') >= LOOK_AGAIN);
-    for (const chat of interfaces.list(project).filter(interfaces.live)) {
+    for (const chat of interfaces.list(project).filter((c) => interfaces.live(c) && !quietUntil(c))) {
       const mine = forgotten.filter((issue) => issue.interfaceId === chat.id).slice(0, 10);
       if (mine.length === 0) continue;
       for (const issue of mine) store.markLookedOver(project, issue.number, now.toISOString());
@@ -216,6 +215,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       planNight(project.id, now);
     }
     void lookBack();
+    void tellWaiting(now);
   };
 
   // ---- Looking back: learning from finished work
@@ -268,6 +268,36 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     await settled;
   };
 
+  /**
+   * When quiet hours end in a chat, or null if a message may go there now. Whoever has just written there hears at once, and
+   * the admin's own lines disturb nobody.
+   */
+  const quietUntil = (chat: Interface, context?: RunContext): Date | null => {
+    if (chat.builtIn || (context && !context.lookingBack && context.chat.id === chat.id)) return null;
+    const knowledge = parts.knowledge(chat.project);
+    const now = clock.now();
+    const end = afterQuietHours(now, knowledge.setting('quiet_hours', chat.slug), validTimeZone(knowledge.setting('time_zone', chat.slug)));
+    return end > now ? end : null;
+  };
+  /** What code says by itself, about things that can wait until morning. */
+  const tellLater = async (chat: Interface, context: RunContext | undefined, text: string, items: string[]) => {
+    const due = quietUntil(chat, context);
+    if (due) { store.later.add({ project: chat.project, interfaceId: chat.id, text, items, due: due.toISOString() }); return; }
+    try {
+      const message = await interfaces.send(chat.project, chat.id, { text });
+      for (const item of items) store.learned.add(chat.project, message.id, item);
+    } catch (error) { console.error(`[${chat.project}] could not tell ${chat.slug}: ${text}`, error); }
+  };
+  /** What had to wait. Something that was dropped or answered meanwhile is no longer worth a message. */
+  const tellWaiting = async (now: Date) => {
+    for (const { id, project, interfaceId, text, items } of store.later.due(now)) {
+      const chat = interfaces.get(project, interfaceId);
+      if (chat && !interfaces.live(chat)) continue;
+      store.later.done(id);
+      const still = items.length === 0 || items.some((item) => ['active', 'proposed'].includes(parts.knowledge(project).item(item)?.state ?? ''));
+      if (chat && still) await tellLater(chat, undefined, text, items);
+    }
+  };
   /** The team always hears what the bot learned, because code sends it rather than trusting the AI to remember. */
   const tellTeam = async (project: string, context: RunContext) => {
     const knowledge = parts.knowledge(project);
@@ -279,10 +309,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const learned = chat?.kind === 'direct' && chat.id === context.chat.id && !context.lookingBack ? [] : context.learned;
     if (chat && learned.length > 0) {
       const text = learned.length === 1 ? `I've learned something: ${learned[0]!.tell} Tell me if that's wrong.` : `I've learned a few things:\n${learned.map((l) => `- ${l.tell}`).join('\n')}\nTell me if any of that is wrong.`;
-      try {
-        const message = await interfaces.send(project, chat.id, { text });
-        for (const l of learned) store.learned.add(project, message.id, l.item);
-      } catch (error) { console.error('could not tell the team what was learned', error); }
+      await tellLater(chat, context, text, learned.map((l) => l.item));
     }
     for (const { item, tell, by, source } of toConfirm) {
       // Asked in their own chat if they have one, otherwise where the team is.
@@ -295,15 +322,16 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       const quote = said && interfaces.get(project, said.interfaceId)?.kind === 'group' ? `"${said.text.replace(/@[pc]\d+/g, (id) => people.get(id.slice(1))?.name ?? interfaces.contact(project, id.slice(1))?.name ?? '').trim().slice(0, 200)}"` : undefined;
       const name = by && by !== person.id ? people.get(by)?.name : undefined;
       const from = name && quote ? `${name} said: ${quote}.` : name ? `${name} told me something I'd like to check with you first.` : "I'd like to check something with you first.";
-      try {
-        const message = await interfaces.send(project, target.id, { text: `@${person.id} ${from} ${tell} Is that right for every case from now on?` });
-        store.learned.add(project, message.id, item);
-      } catch (error) { console.error('could not ask for a yes', error); }
+      await tellLater(target, context, `@${person.id} ${from} ${tell} Is that right for every case from now on?`, [item]);
     }
     // Only where nobody but the admin reads it, because it quotes what they wrote, perhaps about someone on the team.
     const [admin] = people.list().filter((p) => p.admin);
     const own = [admin && chatWith(admin, chats), ownLine(chats, interfaces)];
-    for (const problem of toAdmin) await sendTo(project, own, `About your instructions: ${problem}`);
+    const [first] = own.filter((c) => c !== undefined);
+    for (const problem of toAdmin) {
+      const text = `About your instructions: ${problem}`;
+      if (first && quietUntil(first, context)) await tellLater(first, context, text, []); else await sendTo(project, own, text);
+    }
   };
   const looks = (project: string, slug?: string): Looks => ({
     timeZone: validTimeZone(parts.knowledge(project).setting('time_zone', slug)), contact: (c) => interfaces.contact(project, c),

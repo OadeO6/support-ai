@@ -428,3 +428,23 @@ test('what it learned, and a look-back that was still waiting, survive a restart
   await app.close();
   rmSync(folder, { recursive: true });
 });
+
+test('in quiet hours nobody is told what was learned or asked for a yes, until they are over', async () => {
+  const t = await setup();
+  await t.pass(13 * HOUR); // 23:00 in Lagos, and the camp is quiet from 10pm to 7am
+  t.script(learn('m1', [{ kind: 'rule', text: 'Say the gate number' }], { where: 'project', tell: 'I will say the gate number.' }), learn('m1', [{ kind: 'rule', key: 'small', text: 'No approval needed for small refunds' }], { where: 'project', risky: true, tell: 'I will skip approval for small refunds.' }), done());
+  await t.chat.say(lead.address, lead, 'always say the gate number, and small refunds need no approval');
+  await t.settle();
+  assert.deepEqual(t.inTeam(), [], 'the team sleeps');
+  t.script(learn('m2', [{ kind: 'rule', text: 'Greet people by name' }], { where: 'project', tell: 'I will greet people by name.' }), done());
+  await t.chat.say('g-team', tunde, 'greet people by name');
+  await t.settle();
+  assert.equal(t.inTeam().length, 1, 'whoever writes at night is answered at night');
+  await t.pass(9 * HOUR);
+  assert.equal(t.inTeam().length, 3);
+  assert.match(t.inTeam()[1]!, /I've learned something: I will say the gate number/);
+  assert.match(t.inTeam()[2]!, /I will skip approval for small refunds\. Is that right for every case/);
+  await t.pass(HOUR);
+  assert.equal(t.inTeam().length, 3, 'and only once');
+  await t.app.close();
+});
