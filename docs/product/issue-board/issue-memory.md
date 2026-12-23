@@ -39,6 +39,8 @@ next: if writes again without payment_ref, remind; if still pushing, tag lead
 6. **References say why.** They are stored as links in both directions, so #031 also knows about #042, and a changed lesson leads to the open issues that use it.
 7. **Code checks every change.** The source must exist and the item must be of a known kind. If not, the AI is told and tries again.
 
+> **Changing, agreed 2026-12-23:** `need` and `have` move out of this memory and become the issue's [details and waiting entries](issue.md#details) on the board, where the team sees and edits them. The AI is shown them from there, so nothing is stored twice.
+
 ## Kinds of item
 
 | Kind | Use |

@@ -7,7 +7,7 @@ How the bot's main engine works, as built. The reasons are in [agent.md](agent.m
 1. Something happens in a registered chat, or a wake-up is due. The engine waits about 4 seconds for the chat to go still, 15 at most, so a burst of messages is read together.
 2. It gathers what matters now: the instructions, project memory, this chat's memory, what it knows about the people taking part, the issues involved with their memory, the playbooks for those kinds of issue, a line for every other open issue, and new files.
 3. The AI looks things up and acts through tools, or stays quiet. A run stops after 14 steps.
-4. It ends with a private note saying what it did and why. The run is saved for the [inspector](../product/inspector.md).
+4. It ends with a private note saying what it did and why. The run is saved, so the admin can [ask why](../product/asking-why.md).
 
 ## What code guarantees
 
@@ -43,7 +43,7 @@ The design is in [learning](../product/learning.md), [playbooks](../product/play
 
 ## The terminal
 
-Every project's admin has a [terminal](../product/interfaces.md#the-terminal). This is the real system, not a test, and everything is kept in `data/`, outside git.
+Every project's admin has a [terminal](../product/interfaces.md#web-and-terminal). This is the real system, not a test, and everything is kept in `data/`, outside git.
 
 The [command line](command-line.md) opens it: `support` on its own.
 

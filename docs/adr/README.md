@@ -12,5 +12,6 @@ One short file per main decision, with the reasons.
 | [0006](0006-projects-isolate-everything.md) | Projects isolate everything, and chats must be registered | Accepted |
 | [0007](0007-separate-modules-in-one-application.md) | Separate modules in one application | Accepted |
 | [0008](0008-judgement-in-plain-words.md) | Judgement in plain words, code for a few hard limits | Accepted |
+| [0009](0009-instructions-are-plain-text.md) | Instructions are plain text, in two parts | Accepted |
 
 Add one only when a choice is hard to reverse, would surprise a newcomer, and had real alternatives. If a decision changes, write a new record and mark the old one `superseded by ADR-NNNN`.

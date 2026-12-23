@@ -1,40 +1,42 @@
-# Instruction sets
+# Instructions
 
-An instruction set is everything a project's creator gives the bot so that it behaves in a predictable, wanted way. It is made of several kinds of document, because each does a different job.
+**Agreed 2026-12-23:** what the admin tells the bot is written as **two plain texts**, not as a form. The project has both, and so does each interface.
+
+| | Instruction set | Rule set |
+|---|---|---|
+| **What it is** | A complete text: what this is, who is here, what we want to happen from start to finish, how to handle what comes up, how to sound, background | The few things that must always or never happen |
+| **Followed** | With judgement, as a good new colleague would after reading it | Always |
+| **Form** | Whatever headings and paragraphs the writer likes | Each rule is a sentence or short paragraph. Code gives it a number, such as R4, which is never reused |
+| **Length** | Usually 300 to 1,500 words | Short. Fewer rules are followed better |
+
+There are no fields, types of rule or required sections.
 
 | File | Covers |
 |---|---|
-| [writing-rules.md](writing-rules.md) | How to write a rule the bot will follow |
+| [example.md](example.md) | What the two texts look like |
 | [writing-with-the-bot.md](writing-with-the-bot.md) | How the bot helps the admin write them |
-| [how-it-is-applied.md](how-it-is-applied.md) | What the bot sees, which instruction wins, and how we know it was followed |
+| [how-it-is-applied.md](how-it-is-applied.md) | What the bot sees, which words win, and how we know they were followed |
 
-**Agreed:** the bot is guided by a full instruction set and not only by a brief. This standard is **proposed**, from [research](../../research/instruction-sets.md), and is tried first on [our camp](../../first-version/camp/README.md).
+**Why text:** it was the owner's request from the start, and [research](../../research/instruction-sets.md) found that the format makes little difference to how well a model follows instructions, while the number of rules makes a large one. ([ADR 0009](../../adr/0009-instructions-are-plain-text.md))
 
-## The parts
+## What goes where
 
-| Part | Answers | Example |
-|---|---|---|
-| **Brief** | What is this, who is here, what are we trying to do? | "People bring ticket problems here. Tunde assigns work." |
-| **Rules** | What should happen in this situation? | "When a new issue has nobody after a minute, ask the group lead." |
-| **Guardrails** | What must never happen? | "Never say a payment is confirmed." |
-| **Playbooks** | How is this kind of issue handled from start to finish? | Missing camp ID: what to ask, who approves, when it is done |
-| **Reference** | What facts might be needed? | List of area councils and their leaders |
-| **Timings** | How long, how often, when not to? | Wait 1 minute before asking who will handle it |
-| **Tools and connections** | What may it use here? | Issue board, yes. Payment lookup, not yet |
-| **Examples** | What does good look like? | Short conversations with the expected result |
-| **Learned** | What has it learned? | Its own playbooks and [memory](../../architecture/memory.md), kept apart from what people wrote |
+| Something like | Goes in |
+|---|---|
+| "Give the team about a minute, then tag Sam" | The instruction set. Lengths of time are simply written |
+| "Never say a payment is confirmed" | The rule set |
+| How to handle one kind of issue | The instruction set, if the admin wants it said. What the bot works out by itself is a [skill](../playbooks.md) |
+| A list to look things up in, such as prices or offices | A document attached to the instruction set |
+| Time zone, quiet hours, and where the bot tells the team what it learned | [Settings](../setting-up.md#settings), because code itself obeys them |
 
-A **project** has its own set. Each **interface** has its own too, for what is special about that group or chat.
+Nothing learned by the bot is ever mixed into these texts.
 
-## As folders
+## As files
 
 ```
-project/
-  brief.md   rules.md   guardrails.md   timings.md
-  playbooks/<kind-of-issue>/
-  reference/
-  interfaces/<name>/
-    brief.md   rules.md   timings.md   examples.md
+instructions.md   rules.md   reference/<name>.md
+interfaces/<name>/
+  instructions.md   rules.md
 ```
 
-They are edited on the dashboard, take effect when saved, and keep older versions. They can be exported as this folder and used as a template.
+They take effect when saved, and older versions are kept. They can be exported as this folder and used as a template.

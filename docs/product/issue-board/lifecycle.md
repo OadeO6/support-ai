@@ -11,9 +11,9 @@
 
 Closing needs a reason: duplicate, withdrawn, not an issue, or no reply.
 
-## Blockers
+## Waiting for
 
-A blocker says **what** the issue is waiting for, **who** must provide it and **since when**. It is separate from the status, so one issue can have several at once.
+An entry says **what** the issue is waiting for, **who** must provide it and **since when**. It is separate from the status, so one issue can have several at once.
 
 | Waiting for | Who | Cleared when |
 |---|---|---|
@@ -22,7 +22,10 @@ A blocker says **what** the issue is waiting for, **who** must provide it and **
 | Guidance | Admin | They answer |
 | Something else | Anyone, or an outside party | A team member says so |
 
-The bot follows up with whoever the blocker names.
+The bot follows up with whoever is named. Each entry also counts how often they were asked.
+
+- A missing detail and its entry are one thing, so they can't disagree. When the value arrives, it becomes a [detail](issue.md#details) and the entry ends.
+- "Needs approval" is an entry too, shown as a tag. Marking it approved leaves "Approved by Sam".
 
 ## Assigning
 
@@ -60,7 +63,7 @@ The bot follows up with whoever the blocker names.
 3. If they say it still isn't working, the bot reopens the issue and tags the assignee.
 
 - **Only the team can resolve an issue.** If a submitter says "it's working now", the bot asks the assignee to confirm.
-- Resolving with an open blocker makes the bot ask first. That includes "needs approval", which any team member can clear or mark approved.
+- Resolving while something is still awaited makes the bot ask first. That includes "needs approval", which any team member can clear or mark approved.
 - Reopening keeps the same number and history.
 
 ## No reply

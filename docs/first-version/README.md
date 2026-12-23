@@ -49,7 +49,7 @@ How it is built is in the [technical base](../architecture/technical-base.md).
 - If the AI is unavailable, the bot stays silent, sends a notification where the project says, and catches up later.
 - It writes in normal English.
 - The admin [sets up](../product/setting-up.md) projects, people, interfaces and instructions on the dashboard. Anyone with an account can create a project, and becomes its admin.
-- The admin can ask the [inspector](../product/inspector.md) why the bot did something.
+- The admin can ask the [bot itself](../product/asking-why.md) why it did something.
 - Only the admin edits the instruction set, and changes apply when saved. What the bot learns is kept separately as lessons.
 - Users sign in with an email and password.
 - What someone may do depends on who they are, not which group they write in.

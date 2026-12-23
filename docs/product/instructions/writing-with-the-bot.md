@@ -1,6 +1,6 @@
-# Writing instructions with the bot
+# Working out instructions with the bot
 
-**Agreed 2026-12-23:** the bot helps the admin write their instructions. It finds out what they want through a conversation, then writes a draft they can accept or change.
+**Agreed 2026-12-23:** the bot helps the admin write both texts. It finds out what they want through a conversation, then writes a draft they can accept or change.
 
 It is the first general [skill](../../architecture/agent.md#skills-how-it-knows-what-to-do): every project has it.
 
@@ -10,26 +10,32 @@ It is the first general [skill](../../architecture/agent.md#skills-how-it-knows-
 
 - **Its goal** is instructions that make the bot act as the admin would, even in situations nobody mentioned.
 - It works out what it still doesn't know that would change what it does, and asks that. Each answer decides the next question.
-- It looks up what it can: the present instructions, people, issues, what it learned and past messages. It asks only for decisions and for what only the admin knows.
+- It looks up what it can: the present texts, people, issues, what it learned and past messages. It asks only for decisions and for what only the admin knows.
 - It digs. Vague words get a real case, contradictions are pointed out, and it says so when it thinks something will go wrong.
 - It gives its own suggestion with each question, so "yes" is often enough.
-- It tries hard cases on the admin: two rules that collide, someone who is away, a person who won't stop asking.
+- It tries hard cases on the admin: two wishes that collide, someone who is away, a person who won't stop asking.
 - It asks less when the admin is in a hurry, and marks what it assumed.
 
-## From conversation to instructions
+## One draft
 
-1. **Draft.** The bot writes and changes a draft as the conversation goes on. It is kept, so the admin can stop and carry on another day.
-2. **Shown exactly.** Code shows the draft, not the bot's summary of it: what is new, what changes and from what, and what was assumed.
-3. **Accepted.** The admin says yes, or uses `/draft` to accept, edit or throw it away. Only then does it take effect. Older versions are kept.
+A project has one draft. It can change the instruction set, the rule set or both, for the project and any interface, so parts that touch each other are seen together.
 
-Code makes sure of this: only the admin's own message, written after they were shown exactly that draft, can put it into effect. If anything has changed since, it must be shown again. So the bot still never changes what the admin wrote by itself.
+1. **Drafted.** The bot writes and changes it as the conversation goes on. It is kept, so the admin can stop and carry on another day, in another interface.
+2. **Shown exactly.** Code shows the changes in place, removed and added words, and what was assumed. It is never the bot's summary.
+3. **Decided.** Accept, edit, leave out one change, or discard. Only accepting puts it into effect. Older versions are kept.
 
-It also works for small changes. "You tag the lead too much" leads to the rule behind it, and to a draft that changes only that.
+What code makes sure of:
 
-## One draft for each project
+- The admin accepts exactly what they were shown. If anything changed since, it is shown again.
+- If the admin also edits a text by hand, the draft is fitted onto the new text, paragraph by paragraph. Where both changed the same paragraph, they are asked.
+- The bot never changes what the admin wrote by itself.
 
-Work on several chats adds to the same draft, so rules that touch each other are seen together. It is the same draft in the terminal and on the dashboard: started in one, it can be finished in the other.
+## Small corrections
+
+"You tag Sam too much" doesn't need an interview. The bot finds the words behind it. If they are the cause, it drafts the smallest change. If not, it [learns](../learning.md#whose-fault-was-it) instead.
 
 ## Where
 
-In the project's [terminal](../interfaces.md#the-terminal) first, then on the dashboard's Instructions page. Not in groups or other people's chats.
+In the interfaces only the admin uses: [web and terminal](../interfaces.md#web-and-terminal), and the admin's own private chat once it is added. Not in groups or other people's chats.
+
+There is no separate page for this. It is an ordinary conversation with the bot.

@@ -8,7 +8,7 @@ An interface is a group or direct chat the bot is allowed to use.
 - An interface can be on any supported chat app, and one project can use several apps.
 - Groups and individual chats can both be interfaces. A team member's direct chat can be registered so that either side can ask questions.
 - **By default the bot cannot listen or speak in any chat that is not registered.**
-- Every interface has rules the bot must follow there.
+- Every interface has its own instruction set and rule set.
 
 ## Examples for the camp
 
@@ -18,19 +18,28 @@ An interface is a group or direct chat the bot is allowed to use.
 | Team | Admin group | Similar issues, follow-ups, corrections, teaching |
 | Tunde | Direct chat | Questions about issues Tunde is handling |
 | Project admin | Admin direct chat | Guidance when the bot is unsure |
-| Terminal | Comes with every project | The admin asks anything, has things done and teaches |
+| Web and terminal | Come with every project | The admin asks anything, has things done, corrects and teaches |
 
-## The terminal
+## Web and terminal
 
-**Agreed 2026-12-22:** every project has a terminal interface from the moment it is created. It is an interface like the others, with its own instructions, memory and history, except that:
+**Agreed 2026-12-23:** every project has two interfaces from the moment it is created: the **terminal** and the **web**, which is a chat with the bot in the dashboard. They are interfaces like the others, except that:
 
-- It is only for the project's admin, and can't be removed.
-- It works while the project is a draft or paused, when every other chat is silent. So the bot can be taught before publishing, and asked what happened after pausing.
-- It doesn't count towards publishing.
+- They are only for the project's admin, and can't be removed.
+- They work while the project is a draft or paused, when every other chat is silent. So the bot can be taught before publishing, and asked what happened after pausing.
+- They don't count towards publishing.
 - Only there, and in the admin's own private chat, can the bot say what other chats know and what it did and why.
-- The bot doesn't choose it to reach the admin, because it is seen only when it is opened. It is used when nothing else works.
+- The bot doesn't choose them to reach the admin, because they are seen only when opened. They are used when nothing else works.
 
-How to open it is in [command line](../architecture/command-line.md).
+These three are where the admin [asks why](asking-why.md), corrects the bot and [works on instructions](instructions/writing-with-the-bot.md) with it.
+
+**Proposed**
+
+- **The three share one conversation.** Something asked on WhatsApp can be continued on the web. A reply goes to where the question came from, and the web shows where something was said when that changes. Asked of the owner on 2026-12-23. Until they answer, each keeps its own history.
+- There is no "new chat". Older parts are shortened for the AI, but stay readable and searchable.
+- On the web it is a page, and a panel beside any other page. Each message says what is open there, such as an issue or some selected words. That is information for the bot, never an instruction.
+- Team members who aren't the admin don't have it for now.
+
+How to open the terminal is in [command line](../architecture/command-line.md).
 
 ## What is set for each one
 
@@ -38,10 +47,7 @@ How to open it is in [command line](../architecture/command-line.md).
 
 | Setting | Example |
 |---|---|
-| Purpose | "Delegates report ticket problems here" |
-| Who is here | Submitters, or named team members |
-| When to speak | When tagged, on new issues, or freely |
-| What may be shared | No personal details from other people's issues |
+| [Instruction set and rule set](instructions/README.md) | What this place is for, who is here, what should happen, and what must never |
 | What the bot may do | Create issues and ask questions, but not take teaching |
 | Quiet hours | 9pm to 7am |
 

@@ -20,6 +20,6 @@ Three situations look alike but need different handling.
 
 A leader may write "my 8 delegates haven't received their IDs".
 
-- This is one issue with eight people affected, each marked as sorted or not.
+- This is one issue. Its description holds a checklist of the eight people, ticked as each is sorted.
 - The bot asks for all the names in one message.
 - If some turn out to have a different problem, the team can split them into their own issue.

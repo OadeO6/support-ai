@@ -4,8 +4,11 @@ The language used for the assistant and for its first project, supporting people
 
 ## Structure
 
+**Bot**:
+The AI that takes part in a project's interfaces, under a name the project gives it. On screens it is called the assistant.
+
 **Application**:
-The assistant itself, which holds projects and what is common to all of them.
+The software itself, which holds projects and what is common to all of them.
 _Avoid_: Platform, system
 
 **Project**:
@@ -17,22 +20,27 @@ The state of a project whose bot is live. It needs at least one interface.
 _Avoid_: Active
 
 **Interface**:
-One registered group or direct chat that the bot may use, with a stated purpose and its own rules.
-_Avoid_: Channel, screen
+One place where the bot may take part: a registered group or private chat, the web or the terminal. Each has its own instruction set and rule set.
+_Avoid_: Channel, chat, screen
+
+**Web**, **Terminal**:
+The two interfaces every project starts with, where its admin talks to the bot.
+_Avoid_: Web chat, console
 
 **Instruction Set**:
-Everything a project's admin writes to guide the bot: briefs, rules, guardrails, playbooks, reference, timings and examples.
-_Avoid_: Prompt, starter package
+The complete text that tells the bot what a project or an interface is for and what is expected of it there. Followed with judgement.
+_Avoid_: Brief, prompt, guidelines
 
-**Brief**:
-A short plain-word description of a project or an interface: what it is, who is there and what we want.
+**Rule Set**:
+The few things that must always or never happen in a project or an interface, apart from its instruction set.
+_Avoid_: Guardrails
 
 **Rule**:
-One situation and what the bot should do in it.
-_Avoid_: Policy, guideline
+One sentence or short paragraph in a rule set, known by a number such as R4.
+_Avoid_: Policy
 
-**Inspector**:
-A separate AI session the admin can ask about what the bot did and why.
+**Draft**:
+Proposed changes to a project's instruction sets and rule sets. It has no effect until the admin accepts it.
 
 **Wake-up**:
 Something that makes the bot act without a new message, such as a check-back, a schedule or the heartbeat.
@@ -98,8 +106,19 @@ A head or leader whose go-ahead a particular issue needs. An issue may need more
 ## Work
 
 **Issue**:
-One tracked problem with a person's ticket, payment or camp ID, known by a number such as #042.
+One tracked problem that someone brought, known by a number such as #042. It can be about anything.
 _Avoid_: Ticket, case, complaint
+
+**Description**:
+What an issue is about, in plain words, as it is understood now.
+
+**Detail**:
+One fact about an issue, as a label and a value, such as "Payment reference: 88213". No label is decided beforehand.
+_Avoid_: Field, property
+
+**Label**:
+A word or two that groups issues of a kind, in the project's own words.
+_Avoid_: Type, category, tag
 
 **Ticket**:
 What a person buys to attend the camp. Never a support request.
@@ -116,8 +135,9 @@ _Avoid_: Permission, sign-off
 An approval that covers one issue only and says nothing about the next one.
 _Avoid_: Exception
 
-**Blocker**:
-Something an issue is waiting for, such as a missing detail or an approval, and who must provide it.
+**Waiting For**:
+Something an issue can't go on without, such as a missing detail or an approval, who must provide it, and since when.
+_Avoid_: Blocker
 
 **Duplicate**:
 A second report of the same person's same problem. Different people with the same problem are not duplicates.
@@ -130,7 +150,7 @@ _Avoid_: Parent, incident, problem ticket
 The engineer currently responsible for an issue.
 
 **Issue Board**:
-The team's view of all issues with their status, blockers and assignee.
+The team's view of all issues with their status, assignee and what they wait for.
 
 **Issue Log**:
 The dated record of everything that happened to one issue, whether by the bot or a person. It is not a place to chat.
@@ -139,11 +159,11 @@ _Avoid_: Thread
 ## Knowledge
 
 **Playbook**:
-How to handle one kind of issue. The admin can write one, and the bot writes and improves its own.
+A skill for one kind of issue, which the bot writes and improves as it learns. Shown to people simply as a skill.
 _Avoid_: Procedure, workflow
 
-**Guardrail**:
-A limit the bot can never cross, enforced by code.
+**Skill**:
+How to do something well, which the bot reads when it needs it.
 
 **Lesson**:
 One thing the bot has learned, wherever it is kept: a playbook step or a memory item.

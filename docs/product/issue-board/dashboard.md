@@ -2,20 +2,25 @@
 
 A web page that works well on a phone, since most of the team will use it there.
 
-## First version
+## Screens
+
+**Agreed 2026-12-23:** the board and issue page follow what works in tools such as Linear, for the parts we have in common. They must still work with 25 team members and 60 open issues.
 
 | Screen | Shows |
 |---|---|
-| **Board** | Issues in columns by status. Each card shows its number, title, assignee, blockers and how long it has waited |
-| **Waiting on** | Everything held up, grouped by person: submitters, approvers, admins, assignees |
-| **Issue** | All its [details](issue.md), notes, files, related issues and log |
+| **Issues** | A board or a list, with views: open, mine, waiting. Finished issues are folded away. Grouped by status, by person, or by who we wait for |
+| **Issue** | [What it contains](issue.md), then its activity with a box for notes. It opens beside the board, or in full |
 
-- Unassigned issues stand out, and each member's workload is visible, so the team lead can assign quickly.
-- Search, and filter by assignee, type, area council and status.
+- A card shows the number, title, labels, assignee, and what it waits for and how long. No details.
+- **Assigning** is one small searchable menu, the same everywhere: me, a few suggested people with a short reason, then everyone with how many issues they have open. Suggestions come from code, not from an AI call.
+- Unassigned issues stand out.
+- Search covers titles, descriptions, labels and details.
 - Anything a team member can tell the bot about an issue can also be done here.
 - Changes appear without refreshing the page.
 - A change made here is mentioned in the group only if someone there needs to know, such as the submitter when their issue is resolved.
 - Any of the bot's changes can be undone.
+
+The other pages are in the [design brief](../dashboard-design.md).
 
 ## Who can use it
 

@@ -35,6 +35,22 @@ It never learns rules from submitters. What they write is only evidence about th
 
 Each thing is kept in one place only. The levels are described in [memory](../architecture/memory.md).
 
+## Whose fault was it?
+
+**Agreed 2026-12-23:** a correction normally improves the bot's own memory or skills. If the instruction set or a rule is the cause, it says so, and the admin decides. It judges from the record of what it did and the words it named as the reason.
+
+| What the record shows | What happens |
+|---|---|
+| The written words told it to | It learns nothing, because written words beat memory and it would happen again. It quotes them, and they [work out a change](instructions/writing-with-the-bot.md) together |
+| The words were right and it didn't follow them | Its own mistake. It says so and notes it. If it happens again with the same words, it tells the admin they may be unclear, and suggests better ones |
+| Nothing written covers it | It learns, and says so in one line: "Noted. From now on..." |
+| Something it had learned was wrong | It corrects that, and says what it was and is now |
+| Two written things disagree | It shows both and asks |
+| It couldn't, because an interface, connection or tool is missing | It says what is missing |
+
+- Code helps: when the action being corrected rested on written words, saving a lesson answers with those words, and says that learning won't change it.
+- If a team member corrects it in a group and the written words are the cause, it tells the admin in their own interface and doesn't argue in the group.
+
 ## When it learns
 
 1. **During the work.** A clear correction or instruction is saved at once.
@@ -77,6 +93,6 @@ Every action already names the playbook step or memory item behind it. So we can
 ## Staying safe
 
 - The newest word wins. Something the team dropped can't come back from an older message.
-- What a person wrote always beats what the bot learned. See [which one wins](instructions/how-it-is-applied.md#which-one-wins).
+- What a person wrote always beats what the bot learned. See [which one wins](instructions/how-it-is-applied.md#which-words-win).
 - Every change keeps its source and the version before it, and can be undone.
 - Unused things are archived, not deleted.

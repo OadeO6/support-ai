@@ -1,6 +1,6 @@
 # Playbooks
 
-A playbook is a skill for handling one kind of issue. It is the main thing the bot learns, and it gets better with each case.
+A playbook is a skill for handling one kind of issue. It is the main thing the bot learns, and it gets better with each case. On the dashboard it is simply called a **skill**.
 
 **Agreed:** the bot writes and improves its own playbooks by watching the team, asking when unsure, and seeing what worked. The admin's own instructions always come first, and the bot never edits them.
 
@@ -31,6 +31,7 @@ A playbook is a skill for handling one kind of issue. It is the main thing the b
 
 ## Rules
 
+- A playbook has the same name as the [label](issue-board/issue.md#labels) of the issues it is for.
 - The bot must open the playbook for a kind of issue before handling one.
 - If a step turns out wrong or missing, it corrects that step, straight away if it can.
 - It fixes the playbook it used before starting a new one. One playbook covers a kind of issue, not one case.

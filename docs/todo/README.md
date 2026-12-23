@@ -15,8 +15,8 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 |---|---|---|---|
 | 1 | Bot engine | Done | Built, with memory, learning and a terminal for every project. Tested with a real AI |
 | 2 | Simulator | Agreed in words. Screens needed | Not started. A simple practice chat exists in the terminal |
-| 3 | Dashboard | [Drawn in Figma](../product/dashboard-design.md), two rounds. Waiting for the owner's approval | The board, accounts, projects and people work underneath. No pages |
-| 4 | Inspector | Agreed in words. Screen needed | What the bot did is recorded, and the admin can ask the bot about it. No separate session yet |
+| 3 | Dashboard | [Third round](../product/dashboard-design.md) being drawn in Figma, after the owner rejected the first two | The board, accounts, projects and people work underneath. No pages |
+| 4 | [Instructions as text](../product/instructions/README.md), flexible issues, and the web interface | Agreed 2026-12-23 | Being changed. The old structured documents still work |
 | 5 | WhatsApp connection | Mostly done | Not started |
 | 6 | Running it for real | To decide | Not started |
 | 7 | Going live with the camp | Draft instructions exist | Needs the team's input |
@@ -51,20 +51,29 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 
 ## 3. Dashboard
 
-**Screens for everyone on the team:** sign up and sign in, project list, board, waiting on, issue page.
+The pages are listed in the [design brief](../product/dashboard-design.md#pages), plus sign up, sign in and the project list.
 
-**Screens for the admin:** new project, people, interfaces, instruction editor, what the bot has learned, wake-ups, AI accounts, project settings.
-
-- [ ] Design in Figma, phone first, then approval. Sitemap, page flow and key pages are drawn
+- [ ] Design in Figma, then approval
 - [ ] Board and issue pages
 - [ ] Setting up a project from start to published
-- [ ] Instruction editor with older versions and templates
+- [ ] Editing the two texts, with older versions, the draft and templates
+- [ ] The assistant, as a page and a panel
+- [ ] Each interface's conversation as the bot saw it
 - [ ] AI accounts from the browser, not only the terminal
 
-## 4. Inspector
+## 4. Instructions as text, flexible issues, and the web interface
 
-- [ ] A chat on the project page that explains what the bot did, from its records
-- [ ] Corrections go into learning. Problems in the instructions are pointed out to the admin
+What the pages need underneath.
+
+- [ ] An instruction set and a rule set for the project and each interface, instead of briefs, rules, guardrails, timings and examples
+- [ ] Every action names the paragraph, rule, skill or memory item behind it
+- [ ] A few values that code obeys become settings
+- [ ] The draft: leave out one change, and fit it onto a text that was edited by hand meanwhile
+- [ ] Our camp's instructions rewritten, and all conversations replayed with a real AI
+- [ ] Telling "I learned it" from "your instructions cause this"
+- [ ] Working on instructions from every interface only the admin uses
+- [ ] An issue's description, details, labels and list of what it waits for
+- [ ] The web interface, and one shared conversation if the owner agrees
 
 ## 5. WhatsApp connection
 
@@ -105,7 +114,7 @@ See [tools and connections](../architecture/connections.md) and [extending](../a
 
 1. Finish testing the engine
 2. Simulator: design, then build
-3. Dashboard and inspector: design, then build
+3. Dashboard: design, then build
 4. WhatsApp connection
 5. Running it for real, then going live
 

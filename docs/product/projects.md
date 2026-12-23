@@ -9,20 +9,20 @@ The application holds projects. A project is a container for everything about on
 | Interfaces, including admin ones | Connections to chat apps |
 | People and their roles | AI accounts |
 | Issue board and issues | General skills |
-| Playbooks, rules and guardrails | Guardrails for every project |
+| Instruction sets, rule sets and skills | What code makes sure of in every project |
 | Lessons, memory and history | General lessons on being a good assistant |
 
 - Learning happens mainly in a project, so the bot comes to understand that operation better.
-- Every project comes with a [terminal](interfaces.md#the-terminal), where its admin talks to the bot. It can't be removed.
-- A project must also have at least one registered chat to be published. It can be on any supported chat app. The terminal alone is not enough.
+- Every project comes with a [web and a terminal interface](interfaces.md#web-and-terminal), where its admin talks to the bot. They can't be removed.
+- A project must also have at least one registered chat to be published. It can be on any supported chat app. Web and terminal alone are not enough.
 
 **Proposed**
 
 | State | Meaning |
 |---|---|
-| Draft | Being set up. The bot works only in the terminal |
-| Published | Live in every registered chat. Needs at least one besides the terminal |
-| Paused | Everything is kept. The bot works only in the terminal, and reads nothing elsewhere |
+| Draft | Being set up. The bot works only in web and terminal |
+| Published | Live in every registered chat. Needs at least one besides web and terminal |
+| Paused | Everything is kept. The bot works only in web and terminal, and reads nothing elsewhere |
 | Archived | Finished, read-only |
 
 - Ask for an admin interface before going active too, because without one the bot has nobody to ask when unsure.

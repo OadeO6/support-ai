@@ -12,13 +12,13 @@ What the bot does. Words such as issue, blocker and lesson are defined in the [g
 | [message-handling.md](message-handling.md) | Understanding messages and asking submitters for details |
 | [files.md](files.md) | Receipts, images and PDFs |
 | [similar-issues.md](similar-issues.md) | Spotting duplicates and using past cases |
-| [issue-board/](issue-board/README.md) | Statuses, blockers, assignees and the log |
+| [issue-board/](issue-board/README.md) | What an issue contains, statuses, assigning and the log |
 | [dashboard-design.md](dashboard-design.md) | Design brief for the web dashboard: sitemap, page flow and key pages |
 | [approvals.md](approvals.md) | Getting a go-ahead from heads and leaders |
 | [guidance.md](guidance.md) | Asking an admin when unsure |
 | [playbooks.md](playbooks.md) | What the bot learns for each kind of issue, and how it grows |
 | [learning.md](learning.md) | How it learns and improves |
-| [inspector.md](inspector.md) | Asking an AI why the bot did something |
+| [asking-why.md](asking-why.md) | Asking the bot what it did and why |
 | [group-behaviour.md](group-behaviour.md) | When to speak, follow up and summarise |
 | [later.md](later.md) | Ideas kept in mind but not in the MVP |
 
