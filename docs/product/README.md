@@ -13,6 +13,7 @@ What the bot does. Words such as issue, blocker and lesson are defined in the [g
 | [files.md](files.md) | Receipts, images and PDFs |
 | [similar-issues.md](similar-issues.md) | Spotting duplicates and using past cases |
 | [issue-board/](issue-board/README.md) | Statuses, blockers, assignees and the log |
+| [dashboard-design.md](dashboard-design.md) | Design brief for the web dashboard: sitemap, page flow and key pages |
 | [approvals.md](approvals.md) | Getting a go-ahead from heads and leaders |
 | [guidance.md](guidance.md) | Asking an admin when unsure |
 | [playbooks.md](playbooks.md) | What the bot learns for each kind of issue, and how it grows |
