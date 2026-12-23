@@ -8,15 +8,15 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 |---|---|
 | Issues, computer and phone (frames 1 to 6, 12 to 26, 38) | Finished. Checked against the code, reviewed twice. Shown to the owner |
 | Getting in: sign in, joining by link, projects (27 to 33, 37) | Finished. The same |
-| Assistant, computer and phone (7, 34 to 36) | Drawn. Checked against the code. Reviewed twice. The last fixes are done and checked by me, not by the reviewer |
-| Interfaces and instructions (8 to 11, 40 to 42, 48 to 52, 56 to 59) | Drawn. Reviewed: 20 findings on these and the next row, 18 fixed, 2 decided differently. A second look found 10 more, all fixed and checked by me, not by the reviewer |
+| Assistant, computer and phone (7, 34 to 36) | Drawn. Checked against the code. Reviewed. Ready for the owner |
+| Interfaces and instructions (8 to 11, 40 to 42, 48 to 52, 56 to 59) | Drawn. Reviewed: 20 findings on these and the next row, reviewed three times. The last three things that had to be fixed are fixed. A short last look is running |
 | Learned, People, Settings (43 to 47, 53 to 55, 60, 61) | The same |
 
 ## Next
 
-1. The reviewer looks at the last fixes: 36b, 42b, 45b, 47b, 47c, phone 6c and 62 to 66. Then show the owner the rest
-2. Compare the built pages with the drawings, at 1440 and 390 wide
-3. Loading and failing for the pages after Issues, using the same parts
+1. The reviewer's short last look at what changed after the third review, and at 47d
+2. Compare the next pictures of the built Issues pages. The first 25 are compared, 12 differences are sent
+3. When the Assistant is built: "See the conversation" and "Why?" on an issue
 
 ## Open questions
 
@@ -39,11 +39,17 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 - **Adding an AI account:** for now the page shows the command `./support login`. Signing in on the web comes later.
 - **Connecting a chat app** (47c) is drawn, but shows up only when one works.
 - **An archived project** is only read. There is no button to bring it back.
+- **On a card without room** the files go first, then the label. Urgent, what is awaited and its +1 stay.
+- **Filter and Display** are two buttons on the phone, as on a computer.
+- **"Not asked by the assistant"** is the wording in Waiting, because only its own asking is counted.
+- **Remove access** ends access to one project. The account and other projects stay.
 - **Resolved stays a column** on the board, this week only, although the reviewer would fold it: dragging a card there is how you resolve it.
 - **Filtering by a detail stays**, only for details that many issues share. Agreed earlier.
 
 ## Found, for later
 
+- In the code, sent to the main session: archived projects can't be opened, notices about what was learned ignore quiet hours, the check for forgotten issues ignores an interface's own quiet hours.
+- Until a chat app is connected, no project can be published. The page says so (66:7331).
 - Choosing lessons when a project starts from another one.
 
 ## Mistakes not to repeat
@@ -63,11 +69,14 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 | Drew set-up as pages to read, and left out doing it: publishing, a private chat, removing, writing on a phone | For each page, walk through the whole job from nothing to finished, on both sizes |
 | Dark text was unreadable, and the check missed it because it read the colour a text should have | Check the colour that is really shown, in light and dark |
 | Wrote that nobody gets a message in quiet hours, but the code only holds back reminders | Look in the code before explaining what a setting does |
+| A dialog whose only ways out were decisions, one of them final | Every dialog can be closed without deciding. What can't be taken back asks once and says so |
+| Left a finding half done ("Show 3 issues") and called the round finished | Tick off every finding by its number before saying a round is done |
 | Several words for one thing (assign, give) | One word, the one in the documents |
 | Changed a layer by its name when two layers had that name. Twice | Find it inside its own frame, count the matches first, and look at every screen it could touch |
 
 ## Done
 
+- 2026-12-23: third review worked on. Built Issues pages compared at 1440 and 390, light and dark. Empty, loading and failing states drawn for the pages after Issues (47d)
 - 2026-12-23: second look at the set-up pages worked on. Audit of 91 frames and 5,076 texts: no low contrast, no wrong colours, no overlaps
 - 2026-12-23: review of the set-up pages. Added steps for a new project, publishing and pausing, private chats, an interface's settings, the list of skills, writing by hand, and working sheets on the phone
 - 2026-12-23: second review of Issues. Project menu with Sign out, Undo on a phone, the assistant's bad days, what was assumed in a draft
