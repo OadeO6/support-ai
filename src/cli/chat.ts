@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { basename, extname, join, resolve } from 'node:path';
 import { openApp, type App } from '../app.ts';
 import type { IncomingFile, Interface } from '../interfaces/index.ts';
-import { advice, draftText, type Draft } from '../knowledge/index.ts';
+import { advice, docTitle, draftText, type Draft } from '../knowledge/index.ts';
 import type { Project } from '../projects/index.ts';
 import { filesFor, home, TYPES } from './complete.ts';
 import { DATA, loadModels, saveOrder } from './config.ts';
@@ -97,7 +97,7 @@ async function makeProject(app: App, screen: Screen, wanted = ''): Promise<{ pro
 
 const PARTED = /^=====\s*(.+?)\s*=====$/m;
 /** All of a draft as one text, to change by hand, and back. */
-export const toEdit = (docs: Draft['docs']) => `Change anything below, then save and close. Keep the lines with =====. Emptying a part removes that document.\n\n${Object.keys(docs).sort().map((path) => `===== ${path} =====\n${docs[path]}`).join('\n')}`;
+export const toEdit = (docs: Draft['docs']) => `Change anything below, then save and close. Keep the lines with =====. Emptying a part removes that text.\n\n${Object.keys(docs).sort().map((path) => `===== ${path} =====\n${docs[path]}`).join('\n')}`;
 export function fromEdit(text: string): Draft['docs'] {
   const [, ...parts] = text.replace(/\r/g, '').split(new RegExp(PARTED, 'm'));
   return Object.fromEntries(Array.from({ length: parts.length / 2 }, (_, i) => [parts[i * 2]!, parts[i * 2 + 1]!]));
@@ -227,18 +227,27 @@ export async function conversation(app: App, screen: Screen, options: { project?
     const paths = Object.keys(draft?.docs ?? {});
     if (!draft || paths.length === 0) { screen.note(`${draft ? 'Nothing is written yet. Keep talking, or ask it for a draft.' : 'There is no draft.'} ${dim('Say what you would like to change, or use')} ${accent('/instructions')}`); return; }
     const chats = app.interfaces.list(project.id);
-    screen.add(new Markdown(safe(draftText(draft, knowledge.read, (slug) => chats.find((c) => c.slug === slug)?.name)), 1, 0, textTheme));
-    const problems = advice(paths, (path) => draft.docs[path] ?? knowledge.read(path), chats.map((c) => c.slug));
+    const nameOf = (slug: string) => chats.find((c) => c.slug === slug)?.name;
+    screen.add(new Markdown(safe(draftText(draft, knowledge.read, nameOf)), 1, 0, textTheme));
+    const problems = advice(paths, (path) => draft.docs[path] ?? knowledge.read(path));
     if (problems.length) screen.note(`${bold('Worth a look')}\n${problems.map((p) => `  ${accent('•')} ${safe(p)}`).join('\n')}`);
     const choice = await screen.choose('This is the draft. What would you like to do?', [
-      { value: 'accept', label: 'Accept it', about: 'It takes effect now, in every chat' },
+      { value: 'accept', label: 'Accept it', about: 'It takes effect now' },
       { value: 'talk', label: 'Leave it for now', about: 'It is kept. Say what to change, or come back later' },
       { value: 'edit', label: 'Edit it by hand', about: 'Opens your text editor' },
+      { value: 'without', label: 'Leave out one change', about: 'The rest stays in the draft' },
       { value: 'drop', label: 'Throw it away', about: 'Your instructions stay as they are' },
     ], 1);
     if (!choice || choice === 'talk') return;
     const mine = { actor: { kind: 'person' as const, personId: adminOf(app, project.id).id }, source: 'terminal' };
-    const same = () => JSON.stringify([knowledge.draft()?.docs, knowledge.draft()?.assumed]) === JSON.stringify([draft.docs, draft.assumed]);
+    const same = () => knowledge.draft()?.stamp === draft.stamp;
+    if (choice === 'without') {
+      const list = knowledge.draftChanges();
+      const words = (parts: string[]) => safe(parts.join(' ').replace(/\s+/g, ' ').slice(0, 90));
+      const picked = await screen.choose('Which change should be left out?', list.map((c) => ({ value: c, label: c.now.length ? words(c.now) : `Taking out: ${words(c.was)}`, about: docTitle(c.path, nameOf) })));
+      if (picked) knowledge.leaveOut(picked.path, picked.index, mine, draft.stamp);
+      return decide();
+    }
     if (choice === 'edit') {
       const text = toEdit(draft.docs);
       let changed = text;
@@ -254,7 +263,7 @@ export async function conversation(app: App, screen: Screen, options: { project?
       if (await screen.choose('Throw the draft away? This can\'t be undone.', [{ value: false, label: 'Keep it' }, { value: true, label: 'Throw it away' }])) { knowledge.dropDraft(mine); screen.note('The draft is gone. Your instructions are as they were.'); }
     } else {
       if (!same()) throw new Error('The draft changed while you were reading. Look at it again with /draft.');
-      knowledge.acceptDraft(mine);
+      knowledge.acceptDraft(mine, draft.stamp);
       screen.note(`${good('✔')} In effect now. ${dim('The older versions are kept.')}`);
     }
     showFooter();

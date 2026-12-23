@@ -26,13 +26,13 @@ test('the owner talks to the bot from the terminal, as themselves, and it can ac
   assert.deepEqual(t.said, ['Done. I told the team.']);
   assert.deepEqual(t.inTeam(), ['The portal is down until 5pm.']);
   assert.match(system, /a private chat with Admin/);
-  assert.match(system, /owner and admin, who wrote these instructions/);
+  assert.match(system, /the project's admin[^"]*They wrote these instructions and run the project/);
   await t.app.close();
 });
 
 test('asked why, it reads its own records from other chats, and only the admin can', async () => {
   const t = await withOwner();
-  t.script(use('create_issue', { source: 'm1', because: 'S1', title: 'No camp ID', type: 'missing_camp_id' }), done('Stayed quiet, because Tunde was already typing.'));
+  t.script(use('create_issue', { source: 'm1', because: 'R6', title: 'No camp ID', type: 'missing_camp_id' }), done('Stayed quiet, because Tunde was already typing.'));
   await t.chat.say('g-support', ada, 'I paid but no camp ID');
   await t.settle();
   let refused = '';
@@ -151,7 +151,7 @@ test('while paused, the terminal works, other chats are silent, and reminders fo
   t.script((c) => { system = JSON.stringify(c); return use('send_message', { chat: 'support-group', text: 'Hello', because: 'request', purpose: 'inform' }); },
     (c) => { refused = lastResult(c); return use('send_message', { text: 'The project is paused, so I can only write here.', because: 'request', purpose: 'answer' }); }, done());
   await t.ask('say hello in the support group');
-  assert.match(system, /The project is paused, so you work only here/);
+  assert.match(system, /The project is paused, so you work only where the admin is alone with you/);
   assert.match(system, /support-group: .*closed until the project is published/);
   assert.match(refused, /is paused, so nothing can be sent to Support group/);
   assert.deepEqual(t.said, ['The project is paused, so I can only write here.']);

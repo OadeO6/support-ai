@@ -2,7 +2,7 @@ import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { arr, bool, int, obj, oneOf, opt, str, type Static } from '@earendil-works/pi-schema';
 import type { Board, IssuePatch } from '../board/index.ts';
 import type { Interface, Interfaces } from '../interfaces/index.ts';
-import { advice, draftText, KINDS, notAdded, sinceSeen, type Knowledge, type NewItem, type Place } from '../knowledge/index.ts';
+import { advice, draftText, KINDS, notAdded, sinceSeen, type Knowledge, type NewItem, type Place, type Words } from '../knowledge/index.ts';
 import type { Person, ProjectPeople } from '../projects/index.ts';
 import type { Media } from '../media/index.ts';
 import type { Skill } from '../skills/index.ts';
@@ -10,7 +10,7 @@ import { Refused, type Change } from '../shared/change.ts';
 import { afterQuietHours, duration, localTime, shortTime, validTimeZone, type Clock } from '../shared/time.ts';
 import { SETTLED, type WakeUps } from '../wakeups/index.ts';
 import type { Run } from './store.ts';
-import { issueLine, issueView, itemLine, messageLine, pdfText, plain, playbookText, runText, type Looks } from './view.ts';
+import { issueLine, issueView, itemLine, messageLine, pdfText, plain, playbookText, restingLine, runText, type Looks } from './view.ts';
 
 export type Links = { add(messageId: string, issue: number): void; of(messageId: string): number[] };
 
@@ -32,6 +32,8 @@ export type RunContext = {
   seesImages: () => boolean;
   /** Looking back over finished work: only memory can change, and a finished issue may be the source. */
   lookingBack: boolean;
+  /** The admin's words as this run was shown them, so what it points to can be checked. */
+  words: Words;
   /** The skills it may use in this chat. */
   skills: Skill[];
   /** What the bot did in this project before, in any chat. Newest first. */
@@ -46,7 +48,7 @@ export type RunContext = {
 const MAX_MESSAGES = 5;
 const text = (value: string): AgentToolResult => ({ content: [{ type: 'text', text: value }], details: undefined });
 
-const because = str({ description: 'The ID of the rule, playbook step or memory item you are acting on, such as "S2" or "k7", or several with commas. Use "request" when a team member asked for exactly this, or "judgement" when nothing covers it.' });
+const because = str({ description: 'What you are acting on: a paragraph "§3", a rule "R4", a playbook step or memory item "k7", or several with commas. Use "request" when a team member asked for exactly this, or "judgement" when nothing covers it.' });
 const source = str({ description: 'What this rests on: the message ID, such as "m870". For a reaction, the message and the person: "m870/p2". When only a wake-up led to it, its ID, such as "w5".' });
 /** Wording that would let people skip a permission, move money or give away private details. */
 const LOOSENS = /\b(no|not|never|without|don'?t|doesn'?t|skip|stop|remove|drop)\b[^.]{0,40}\b(approv\w*|permission|leader'?s?|go-?ahead)|\b(refund|waive|discount|free of charge|for free)\w*|\b(share|give out|reveal)\b[^.]{0,40}\b(phone|number|amount|receipt|payment|private|personal)/i;
@@ -60,15 +62,19 @@ const isRisky = (item: NewItem, said: boolean) => (LOOSENS.test(item.text) && !H
 /** Learning one of these changes what the bot does, so the team hears about it. */
 const TOLD: NewItem['kind'][] = ['rule', 'notice', 'ask', 'approval', 'avoid', 'handler'];
 
-/** Who may agree to risky learning: the admin, and anyone the instructions name. */
+/** Who may agree to risky learning: the admin, and anyone named in the settings. */
 export function mayConfirm(personId: string | undefined, people: ProjectPeople, knowledge: Knowledge): boolean {
   const person = personId === undefined ? undefined : people.get(personId);
   if (!person?.team) return false;
-  const named = (knowledge.timing('confirms_risky') ?? '').split(/,|\band\b/).map((name) => name.trim().toLowerCase());
+  const named = (knowledge.setting('may_agree') ?? '').split(/,|\band\b/).map((name) => name.trim().toLowerCase());
   return person.admin === true || named.includes(person.name.toLowerCase()) || named.includes(person.id);
 }
 export const confirmers = (people: ProjectPeople, knowledge: Knowledge) => people.list().filter((p) => mayConfirm(p.id, people, knowledge));
 const isWith = (chat: Interface, person: Person) => chat.kind === 'direct' && person.accounts?.some((a) => a.address === chat.chat) === true;
+/** An interface as people name it: by its name or its short name. */
+export const namedChat = <C extends Pick<Interface, 'name' | 'slug'>>(chats: C[], name: string | undefined): C | undefined => { const wanted = name?.trim().toLowerCase(); return chats.find((c) => c.slug === wanted || c.name.toLowerCase() === wanted); };
+/** Where the team hears what was learned, if the admin chose a place. */
+export const teamPlace = (chats: Interface[], knowledge: Knowledge) => namedChat(chats, knowledge.setting('tell_team'));
 /** A person's own registered chat, if they have one. The terminal doesn't count, because it is seen only when it is opened. */
 export const chatWith = (person: Person, chats: Interface[]) => chats.find((c) => !c.builtIn && isWith(c, person));
 /** Who a private chat is with. */
@@ -97,7 +103,8 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
   /** The admin may see everything in their project. Elsewhere, what one chat knows stays in that chat. */
   const withAdmin = !run.lookingBack && personIn(chat, people)?.admin === true;
   /** Instructions are worked out only where nobody but the admin can be. */
-  const drafting = withAdmin && chat.builtIn;
+  const drafting = withAdmin;
+  const nameOf = (slug: string) => interfaces.list(project).find((c) => c.slug === slug)?.name;
   const mayRead = (place: Place) => withAdmin || !place.startsWith('chat:') || place === `chat:${chat.id}`;
   const chatName = (id: string) => (id === chat.id ? 'this chat' : interfaces.get(project, id)?.slug ?? 'a removed chat');
   const placeName = (place: Place) => (place.startsWith('chat:') ? chatName(place.slice(5)) : place);
@@ -127,13 +134,13 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
   };
   const used = (reasons: string, issue: number) => { for (const reason of reasons.split(/[,;\s]+/)) knowledge.use(reason, issue); };
   const checkOne = (reason: string, asking: boolean) => {
-    const known = [...knowledge.rules(chat.slug).map((r) => r.id), ...knowledge.playbooks().map((p) => p.name), ...run.skills.map((s) => s.name)];
-    if (reason === 'request' || reason === 'judgement' || known.includes(reason)) return;
+    if (reason === 'request' || reason === 'judgement' || [...run.words.paragraphs, ...run.words.rules].some((w) => w.id === reason)
+      || knowledge.playbooks().some((p) => p.name === reason) || run.skills.some((s) => s.name === reason)) return;
     const item = knowledge.item(reason);
     if (item?.state === 'active' && mayRead(item.place)) return;
     if (item?.state === 'proposed' && asking) return;
     if (item?.state === 'proposed') throw new Refused(`${reason} is waiting for a yes, so it is not in effect yet.`);
-    throw new Refused(`"${reason}" isn't one of the rules, playbooks or memory items here. Use one of: ${known.join(', ')}, a memory item's ID, request, judgement.`);
+    throw new Refused(`"${reason}" isn't a paragraph, rule, playbook or memory item here. Give the mark of the words you are following, such as "§3" or "R4", a memory item's ID, a playbook's name, "request" or "judgement".`);
   };
   const linkSource = (id: string, issue: number, change: Change) => {
     const messageId = id.split('/')[0]!;
@@ -177,6 +184,18 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       return `person:${name}`;
     }
     throw new Refused('Use "project", "chat", "playbook:<kind of issue>" or "person:<ID>".');
+  };
+  /** The admin's words behind what the bot last did about the issues a correction is about. Learning can't change those. */
+  const behind = (source: string): string[] => {
+    const message = interfaces.message(project, source.split('/')[0]!);
+    const issues = new Set([source, message?.replyTo].flatMap((id) => (id ? links.of(id.split('/')[0]!) : [])));
+    for (const [, n] of message?.text.matchAll(/#(\d{1,6})\b/g) ?? []) issues.add(Number(n));
+    if (issues.size === 0) return [];
+    const about = (args: unknown) => { const { issue, about } = args as { issue?: number; about?: number[] }; return [issue, ...(about ?? [])].some((n) => n !== undefined && issues.has(n)); };
+    const step = run.records(60).flatMap((r) => [...r.steps].reverse()).find((s) => !s.refused && ['send_message', 'update_issue', 'react', 'wake_me'].includes(s.tool) && about(s.args));
+    // The marks may have moved since, and the words may have been changed already.
+    const now = knowledge.words();
+    return (step?.words ?? []).flatMap((w) => { const still = [...now.paragraphs, ...now.rules].find((x) => x.path === w.path && x.text === w.text); return still ? [`${still.id} ${restingLine(still, nameOf)}`] : []; });
   };
   const later = (value: string): Date => {
     const length = duration(value);
@@ -284,7 +303,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       const word = about?.replace(/^(\d+)$/, '#$1');
       const wanted = word && new RegExp(`${word.replace(/[^\w#]/g, '')}\\b${word.startsWith('#') ? `|"(issue|duplicate_of)":${word.slice(1)}\\b` : ''}`);
       const found = run.records(400).filter((r) => (only ? r.interfaceId === only : wanted || r.interfaceId !== chat.id) && (!wanted || wanted.test(text(r)))).slice(0, 8);
-      return found.reverse().map((r) => runText(r, r.interfaceId === 'look-back' ? 'looking back over finished work' : `in ${chatName(r.interfaceId)}`, look.timeZone)).join('\n\n') || 'There are no records of that. You may not have been running, or it was never shown to you.';
+      return found.reverse().map((r) => runText(r, r.interfaceId === 'look-back' ? 'looking back over finished work' : `in ${chatName(r.interfaceId)}`, look.timeZone, nameOf)).join('\n\n') || 'There are no records of that. You may not have been running, or it was never shown to you.';
     }),
 
     tool('create_issue', 'Put a new issue on the board. Files in the message are attached automatically. Search first, unless you already know it is new.', obj({
@@ -371,7 +390,8 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       for (const n of args.about ?? []) if (!board.get(n)) throw new Refused(`There is no issue #${n}.`);
       const target = chatBySlug(args.chat);
       const shown = args.text.replace(/@[pc]\d+/g, '');
-      const leaked = shown.match(/(?<![\w#])[mcpfwik]\d+(?![\w])/)?.[0];
+      // Rules have numbers people can see, but only the admin reads them.
+      const leaked = shown.match(/(?<![\w#])[mcpfwik]\d+(?![\w])|§\s?\d+/)?.[0] ?? (personIn(target, people)?.admin ? undefined : run.words.rules.find((r) => new RegExp(`\\b${r.id}\\b`).test(shown))?.id);
       if (leaked) throw new Refused(`"${leaked}" means nothing to people. Use names and issue numbers.`);
       const message = await interfaces.send(project, target.id, { text: args.text, ...(args.reply_to && { replyTo: args.reply_to }) });
       sentCount++;
@@ -389,7 +409,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     }),
 
     tool('wake_me', 'Wake yourself up later to look again. Use it for any waiting. If it turns out to be settled by then, nothing happens.', obj({
-      after: str({ description: 'The name of a timing, such as "pickup_wait", a length such as "2 hours", or a date and time such as "2026-12-23T09:00"' }),
+      after: str({ description: 'A length such as "1 minute" or "2 hours", or a date and time such as "2026-12-23T09:00"' }),
       reason: str({ description: 'What to check and what to do then' }),
       because,
       issue: opt(issueNumber),
@@ -403,12 +423,12 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       if (skipIf !== 'never' && args.issue === undefined) throw new Refused('skip_if needs an issue number.');
       const same = args.issue !== undefined && skipIf !== 'never' && wakeups.pending(project, chat.id).find((w) => w.issue === args.issue && w.skipIf === skipIf);
       if (same) return `You already have ${same.id} for this, due ${shortTime(same.due, look.timeZone)}: ${same.reason}`;
-      const length = duration(knowledge.timing(args.after, chat.slug) ?? args.after);
-      const timeZone = validTimeZone(knowledge.timing('time_zone', chat.slug));
+      const length = duration(args.after);
+      const timeZone = validTimeZone(knowledge.setting('time_zone', chat.slug));
       const at = length !== undefined ? new Date(clock.now().getTime() + length) : localTime(args.after, timeZone);
-      if (!at) throw new Refused(`"${args.after}" isn't a timing, a length of time or a date and time.`);
+      if (!at) throw new Refused(`"${args.after}" isn't a length of time or a date and time.`);
       if (at.getTime() < clock.now().getTime() - 60_000) throw new Refused('That time has already passed.');
-      const due = args.urgent ? at : afterQuietHours(at, knowledge.timing('quiet_hours', chat.slug), timeZone);
+      const due = args.urgent ? at : afterQuietHours(at, knowledge.setting('quiet_hours', chat.slug), timeZone);
       const wake = wakeups.set({ project, interfaceId: chat.id, issue: args.issue ?? null, due, reason: args.reason, skipIf, every: args.repeat ? (length ?? null) : null });
       return `Set ${wake.id} for ${shortTime(wake.due, timeZone)}.`;
     }),
@@ -465,16 +485,19 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       // The team hears about what changes, not about notes on causes, nor about a step made clearer while looking back.
       const refined = run.lookingBack && added.length > 0 && added.every((item) => closed.some((old) => old.kind === item.kind && old.key === item.key));
       // Nor that it dropped something, when it was told to right there.
-      const toldHere = chat.slug === knowledge.timing('tell_learning') && !run.lookingBack;
+      const toldHere = teamPlace(interfaces.list(project), knowledge)?.id === chat.id && !run.lookingBack;
       const matters = added.some((item) => TOLD.includes(item.kind)) || (added.length === 0 && !toldHere && closed.some((item) => TOLD.includes(item.kind)));
       if (args.tell?.trim() && waiting.length === 0 && matters && !refined && (place === 'project' || place.startsWith('playbook:'))) run.learned.push({ item: (added[0] ?? closed[0])!.id, tell: args.tell.trim() });
+      // What people wrote beats what was learned, so the same thing would happen again.
+      const written = changesWork && !run.lookingBack ? behind(args.source) : [];
+      if (written.length > 0) done.push(`What you did there rested on what the admin wrote: ${written.join(' and ')}. If those words still ask for it, what you just learned changes nothing: ${drafting ? 'say which words they are, and work out a change to them' : 'use tell_admin'}`);
       return `${done.join('. ')}.`;
     }),
     tool('confirm_learning', 'Record the answer about something that is waiting for a yes. The source must be the message of someone who may agree to it.', obj({
       id: str({ description: 'The waiting item, such as "k12"' }), source, yes: bool({ description: 'True only if they clearly said it is for every case' }),
     }), (args) => {
       const change = changeFrom(args.source);
-      if (args.yes && !mayConfirm(change.onWordOf, people, knowledge)) throw new Refused('Only the admin, or someone the instructions name, can agree to this.');
+      if (args.yes && !mayConfirm(change.onWordOf, people, knowledge)) throw new Refused('Only the admin, or someone named in the settings, can agree to this.');
       if (!args.yes && !people.get(change.onWordOf ?? '')?.team) throw new Refused('Only a team member can answer this.');
       const item = knowledge.confirm(args.id, args.yes, change);
       return args.yes ? `In effect as ${item.id}.` : 'Dropped.';
@@ -485,14 +508,20 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       const person = people.get(args.to);
       if (!person?.team) throw new Refused('Questions like this go to the team.');
       const chats = interfaces.list(project).filter(interfaces.live);
-      const target = chatWith(person, chats) ?? chats.find((c) => c.slug === knowledge.timing('tell_learning')) ?? (person.admin ? chats.find((c) => c.builtIn) : undefined) ?? chat;
-      const timeZone = validTimeZone(knowledge.timing('time_zone', target.slug));
-      const wake = wakeups.set({ project, interfaceId: target.id, issue: args.issue ?? null, due: afterQuietHours(clock.now(), knowledge.timing('quiet_hours', target.slug), timeZone), reason: `Looking back, you wanted to ask ${person.name} (${person.id}): ${args.question}`, skipIf: 'never' });
+      const target = chatWith(person, chats) ?? teamPlace(chats, knowledge) ?? (person.admin ? chats.find((c) => c.builtIn) : undefined) ?? chat;
+      const timeZone = validTimeZone(knowledge.setting('time_zone', target.slug));
+      const wake = wakeups.set({ project, interfaceId: target.id, issue: args.issue ?? null, due: afterQuietHours(clock.now(), knowledge.setting('quiet_hours', target.slug), timeZone), reason: `Looking back, you wanted to ask ${person.name} (${person.id}): ${args.question}`, skipIf: 'never' });
       return `It will be asked in ${target.slug} (${wake.id}).`;
     }),
-    tool('tell_admin', 'Tell the admin that something they wrote caused a mistake or is missing. You never change instructions yourself.', obj({
-      rule: opt(str({ description: 'The rule or document, such as "S3"' })), problem: str({ description: 'What happened and what they could change, in one or two sentences' }),
-    }), (args) => { run.toAdmin.push(`${args.rule ? `${args.rule}: ` : ''}${args.problem}`); return 'They will be told.'; }),
+    tool('tell_admin', 'Tell the admin that something they wrote caused a mistake, is unclear or is missing. You never change their words yourself.', obj({
+      words: opt(str({ description: 'The mark of the paragraph or rule it is about, such as "§3" or "R4"' })), problem: str({ description: 'What happened and what they could change, in one or two sentences' }),
+    }), (args) => {
+      const all = knowledge.words();
+      const found = args.words === undefined ? undefined : [...run.words.paragraphs, ...run.words.rules, ...all.paragraphs, ...all.rules].find((w) => w.id === args.words);
+      if (args.words !== undefined && !found) throw new Refused(`There is no paragraph or rule marked "${args.words}" here.`);
+      run.toAdmin.push(`${args.problem.trim()}${found ? `\n\nThe words behind it: ${restingLine(found, nameOf)}` : ''}`);
+      return 'They will be told.';
+    }),
     tool('read_skill', 'Read how to do something well, before you do it. Give a skill\'s name, or one of its other pages as "skill/page.md".', obj({ name: str() }), ({ name }) => {
       const [first, page = 'SKILL.md'] = name.split('/') as [string, string | undefined];
       const skill = run.skills.find((s) => s.name === first);
@@ -501,31 +530,34 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       if (!content) throw new Refused(`"${first}" has no page "${page}". It has: ${Object.keys(skill.pages).join(', ')}.`);
       return content;
     }),
-    tool('draft_instructions', 'Write or change the draft of the instructions, and keep your notes on what the admin wants. The draft is kept until it is accepted or thrown away, and nothing in it is in effect. "open" with "draft" shows it in full.', obj({
-      write: opt(arr(obj({ path: str({ description: 'Such as "rules.md" or "interfaces/support-group/brief.md"' }), text: str({ description: 'The whole document. Empty removes it.' }) }), { description: 'New documents, or ones to write again from the start' })),
-      edit: opt(arr(obj({ path: str(), old: str({ description: 'The exact words there now, enough of them to be found only once' }), new: str() }), { description: 'Smaller changes, to what is in the draft or in effect now' })),
-      leave: opt(arr(str(), { description: 'Documents to take out of the draft, so they stay as they are now' })),
+    tool('draft_instructions', 'Write or change the draft of the instruction sets and rule sets, and keep your notes on what the admin wants. The draft is kept until it is accepted or thrown away, and nothing in it is in effect. "open" with "draft" shows it in full.', obj({
+      write: opt(arr(obj({ path: str({ description: 'Such as "instructions.md" or "interfaces/support-group/rules.md"' }), text: str({ description: 'The whole text. Empty removes it.' }) }), { description: 'New texts, or ones to write again from the start' })),
+      edit: opt(arr(obj({ path: str(), old: str({ description: 'The exact words there now, without the paragraph\'s mark, and enough of them to be found only once' }), new: str() }), { description: 'Smaller changes, to what is in the draft or in effect now' })),
+      leave: opt(arr(str(), { description: 'Texts to take out of the draft, so they stay as they are now' })),
       assumed: opt(arr(str(), { description: 'Everything you decided without being told, each in a few plain words. Replaces the earlier list.' })),
       notes: opt(str({ description: 'What they are after, what is settled, what is still open and what to ask next. Only you see this. Replaces the earlier notes.' })),
     }), ({ write = [], edit = [], leave = [], assumed, notes }) => {
       const docs: Record<string, string | null> = {};
+      // Paragraph marks are only how the texts are shown to the AI.
+      const clean = (words: string) => words.replace(/§\d+ ?/g, '');
       for (const path of leave) docs[path] = null;
-      for (const { path, text: content } of write) docs[path] = content;
+      for (const { path, text: content } of write) docs[path] = clean(content);
       const before = knowledge.draft();
-      for (const { path, old, new: changed } of edit) {
+      for (const { path, old: marked, new: changed } of edit) {
+        const old = clean(marked);
         const now = docs[path] ?? before?.docs[path] ?? knowledge.read(path);
         if (!now) throw new Refused(`There is no "${path}" to change. Use write.`);
         const times = old ? now.split(old).length - 1 : 0;
         if (times !== 1) throw new Refused(`In "${path}", those words were found ${times} times, so nothing was saved. It says:\n${now}`);
-        docs[path] = now.replace(old, () => changed);
+        docs[path] = now.replace(old, () => clean(changed));
       }
       const draft = knowledge.saveDraft({ docs, ...(assumed && { assumed }), ...(notes !== undefined && { notes }) });
       const paths = Object.keys(draft.docs).sort();
       if (paths.length === 0) return 'Your notes are saved. Nothing is written in the draft yet.';
       const chats = interfaces.list(project).map((c) => c.slug);
       const problems = [
-        ...advice(paths, (path) => draft.docs[path] ?? knowledge.read(path), chats),
-        ...notAdded(paths, chats).map((c) => `There is no chat "${c}" yet. What is written for it applies once one is added under that name.`),
+        ...advice(paths, (path) => draft.docs[path] ?? knowledge.read(path)),
+        ...notAdded(paths, chats).map((c) => `There is no interface "${c}" yet. What is written for it applies once one is added under that name.`),
       ];
       return [`The draft changes ${paths.join(', ')}. None of it is in effect${draft.shownIn ? '' : ', and the admin has not seen it like this'}.`, ...(problems.length ? ['Look at these again:', ...problems.map((p) => `- ${p}`)] : [])].join('\n');
     }),
@@ -533,10 +565,9 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       const draft = knowledge.draft();
       if (!draft || Object.keys(draft.docs).length === 0) throw new Refused('There is nothing in the draft to show.');
       if (draft.shownIn) return `They have already seen exactly this, in ${draft.shownIn}.`;
-      const name = (slug: string) => interfaces.list(project).find((c) => c.slug === slug)?.name;
       const text = draft.seen
-        ? `# Draft, what is different now\n\n${sinceSeen(draft, draft.seen, knowledge.read, name)}\n\n---\n\nThe rest is as you saw it. /draft shows all of it. Nothing changes until you accept it.`
-        : `# Draft\n\n${draftText(draft, knowledge.read, name)}\n\n---\n\nNothing changes until you accept it.`;
+        ? `# Draft, what is different now\n\n${sinceSeen(draft, draft.seen, knowledge.read, nameOf)}\n\n---\n\nThe rest is as you saw it. Ask me for all of it if you want to read it again. Nothing changes until you accept it.`
+        : `# Draft\n\n${draftText(draft, knowledge.read, nameOf)}\n\n---\n\nNothing changes until you accept it.`;
       const message = await interfaces.send(project, chat.id, { text });
       knowledge.draftShown(message.id);
       return `Sent as ${message.id}. They have now seen all of it. Ask, in a short message, whether it is right.`;
@@ -546,9 +577,9 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     }), (args) => {
       const change = changeFrom(args.source);
       if (!args.accept) { knowledge.dropDraft(change); return 'Thrown away. The instructions are as they were.'; }
-      return `In effect now, in every chat: ${knowledge.acceptDraft(change).join(', ')}. The older versions are kept. You still see the old ones until you are next woken.`;
+      return `In effect now: ${knowledge.acceptDraft(change).join(', ')}. The older versions are kept. You still see the old ones until you are next woken.`;
     }),
-  ].filter((t) => (run.lookingBack ? LOOKING_BACK : TAKING_PART).includes(t.name) || BOTH.includes(t.name) || (withAdmin && t.name === 'my_records')
+  ].filter((t) => (run.lookingBack ? LOOKING_BACK : TAKING_PART).includes(t.name) || BOTH.includes(t.name) || (withAdmin && t.name === 'my_records') || (!withAdmin && t.name === 'tell_admin')
     || (drafting && DRAFTING.includes(t.name)) || (t.name === 'read_skill' && run.skills.length > 0));
 }
 

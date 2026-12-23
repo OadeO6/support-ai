@@ -11,7 +11,7 @@ import { done, everything, fail, lastResult, newest, setup, use } from './setup.
 
 const BOOK = 'playbook:missing_camp_id' as const;
 const HOUR = 3_600_000;
-const report = (source: string) => use('create_issue', { source, because: 'S1', title: 'Paid, no camp ID', type: 'missing_camp_id' });
+const report = (source: string) => use('create_issue', { source, because: 'R6', title: 'Paid, no camp ID', type: 'missing_camp_id' });
 /** Every playbook starts with what it covers. */
 const when = { kind: 'when', text: 'Paid but no camp ID' };
 const learn = (source: string, add: NewItem[], more: Record<string, unknown> = {}) => use('learn', { where: BOOK, source, add: [...(add.some((i) => i.kind === 'rule') ? [] : [when]), ...add] as any, risky: false, tell: 'I will do it that way.', ...more } as any);
@@ -77,7 +77,7 @@ test('something risky needs the admin, even if the AI calls it safe, and does no
 
 test('the instructions can name others who may agree to risky learning', async () => {
   const t = await setup();
-  t.knowledge.write('timings.md', `${t.knowledge.read('timings.md')!.replace('| `confirms_risky` | admin |', '| `confirms_risky` | admin, Lead |')}`, t.admin);
+  t.knowledge.write('settings.md', `${t.knowledge.read('settings.md')}May agree to risky learning: Lead`, t.admin);
   t.script(learn('m1', [{ kind: 'approval', text: 'Not needed when a delegate changes their own name' }], { where: 'playbook:name_change', risky: true }), done());
   await t.chat.say('g-team', lead, 'no approval needed for own name changes, always');
   await t.settle();
@@ -299,9 +299,9 @@ test('a question from looking back is asked in the person\'s own chat, and not i
 test('a problem in the instructions goes to the admin, and the instructions stay as written', async () => {
   const t = await resolvedIssue();
   const before = t.knowledge.export();
-  t.script(use('tell_admin', { rule: 'S2', problem: 'One minute is too short. Two would avoid needless tags.' }), done());
+  t.script(use('tell_admin', { words: '§14', problem: 'One minute is too short. Two would avoid needless tags.' }), done());
   await t.lookBack(61_000);
-  assert.deepEqual(t.inTeam(), ['About your instructions: S2: One minute is too short. Two would avoid needless tags.']);
+  assert.deepEqual(t.inTeam(), [`About your instructions: One minute is too short. Two would avoid needless tags.\n\nThe words behind it: "${t.knowledge.words(['support-group']).paragraphs.find((p) => p.id === '§14')!.text}" (Support group: instruction set)`]);
   assert.deepEqual(t.knowledge.export(), before);
   await t.app.close();
 });

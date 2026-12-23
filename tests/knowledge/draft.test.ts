@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { changes, docTitle } from '../../src/knowledge/draft.ts';
-import { advice, draftText, knowledgeSchema, notAdded, openKnowledge, sinceSeen } from '../../src/knowledge/index.ts';
+import { changesIn, without } from '../../src/knowledge/draft.ts';
+import { advice, docTitle, draftText, knowledgeSchema, notAdded, openKnowledge, sinceSeen } from '../../src/knowledge/index.ts';
+import { fit } from '../../src/knowledge/texts.ts';
 import type { People, Person } from '../../src/projects/index.ts';
 import type { Change } from '../../src/shared/change.ts';
 import { openDb } from '../../src/shared/db.ts';
@@ -13,12 +14,13 @@ const admin: Change = { actor: { kind: 'person', personId: 'p1' }, source: 'dash
 const said = (source: string, onWordOf: string): Change => ({ actor: { kind: 'bot' }, source, onWordOf });
 const camp = Object.fromEntries((readdirSync('templates/camp', { recursive: true }) as string[]).filter((f) => f.endsWith('.md')).map((f) => [f, readFileSync(`templates/camp/${f}`, 'utf8')]));
 const setup = () => { const k = openKnowledge(openDb(':memory:', [knowledgeSchema]), 'camp', people); k.load(camp, admin); return k; };
-const chatName = (slug: string) => ({ 'support-group': 'Support group' })[slug];
+const nameOf = (slug: string) => ({ 'support-group': 'Support group' })[slug];
+const HERE = 'interfaces/support-group/instructions.md';
 
 test('a draft changes nothing until the admin says yes to exactly what they were shown', () => {
   const k = setup();
   const now = k.export();
-  k.saveDraft({ docs: { 'brief.md': 'A choir' }, notes: 'They sing.' });
+  k.saveDraft({ docs: { 'instructions.md': 'A choir' }, notes: 'They sing.' });
   assert.deepEqual(k.export(), now);
   assert.throws(() => k.acceptDraft(said('m5', 'p1')), /haven't seen the draft/);
   k.draftShown('m6');
@@ -26,87 +28,157 @@ test('a draft changes nothing until the admin says yes to exactly what they were
   assert.throws(() => k.acceptDraft(said('m7', 'p2')), /Only the project admin/);
   assert.throws(() => k.acceptDraft({ actor: { kind: 'bot' }, source: 'm7' }), /Only the project admin/);
 
-  k.saveDraft({ docs: { 'guardrails.md': '- **G1** Never sing flat.' } });
+  k.saveDraft({ docs: { 'rules.md': 'Never sing flat.' } });
   assert.throws(() => k.acceptDraft(said('m7', 'p1')), /haven't seen the draft/);
   k.draftShown('m8');
   // Notes are the bot's own, so changing them doesn't change what was seen. Something else changing the instructions does.
   k.saveDraft({ notes: 'They sing well.' });
   assert.equal(k.draft()!.shownIn, 'm8');
-  k.write('brief.md', 'Changed on the dashboard', admin);
+  k.write('rules.md', `${k.read('rules.md')}\n\nNever shout.`, admin);
   assert.equal(k.draft()!.shownIn, null);
   k.draftShown('m9');
-  assert.deepEqual(k.acceptDraft(said('m10', 'p1')), ['brief.md', 'guardrails.md']);
-  assert.equal(k.read('brief.md'), 'A choir\n');
-  assert.equal(k.versions('brief.md').length, 3);
+  assert.deepEqual(k.acceptDraft(said('m10', 'p1')), ['instructions.md', 'rules.md']);
+  assert.equal(k.read('instructions.md'), 'A choir\n');
+  assert.equal(k.versions('instructions.md').length, 2);
   assert.equal(k.draft(), undefined);
   assert.throws(() => k.acceptDraft(said('m11', 'p1')), /nothing in the draft/);
 });
 
-test('a draft holds only what is different, can remove a document, and is thrown away only by the admin', () => {
+test('from a page, only the draft that was on it can be accepted', () => {
   const k = setup();
-  k.saveDraft({ docs: { 'rules.md': camp['rules.md']!, 'timings.md': '' } });
-  assert.deepEqual(k.draft()!.docs, { 'timings.md': '' });
-  k.saveDraft({ docs: { 'timings.md': null }, assumed: ['English'] });
+  k.saveDraft({ docs: { 'instructions.md': 'A choir' } });
+  const { stamp } = k.draft()!;
+  k.saveDraft({ notes: 'Only a note' });
+  assert.equal(k.draft()!.stamp, stamp);
+  k.saveDraft({ docs: { 'instructions.md': 'A band' } });
+  assert.throws(() => k.acceptDraft(admin, stamp), /changed since this was shown/);
+  k.acceptDraft(admin, k.draft()!.stamp);
+  assert.equal(k.read('instructions.md'), 'A band\n');
+});
+
+test('a draft holds only what is different, can remove a text, and is thrown away only by the admin', () => {
+  const k = setup();
+  k.saveDraft({ docs: { 'instructions.md': camp['instructions.md']!, 'settings.md': '' } });
+  assert.deepEqual(k.draft()!.docs, { 'settings.md': '' });
+  k.saveDraft({ docs: { 'settings.md': null }, assumed: ['English'] });
   assert.deepEqual([k.draft()!.docs, k.draft()!.assumed], [{}, ['English']]);
   assert.throws(() => k.saveDraft({ docs: { '../x.md': 'x' } }), /isn't a place/);
+  assert.throws(() => k.saveDraft({ docs: { 'settings.md': 'Quiet hours: at night' } }), /can't be "at night"/);
   assert.throws(() => k.dropDraft(said('m1', 'p2')), /Only the project admin/);
   k.dropDraft(admin);
   assert.equal(k.draft(), undefined);
-  k.saveDraft({ docs: { 'timings.md': '' } });
+  k.saveDraft({ docs: { 'settings.md': '' } });
   k.acceptDraft(admin);
-  assert.equal(k.read('timings.md'), undefined);
+  assert.equal(k.read('settings.md'), undefined);
 });
 
-test('what would change is shown in full, with what it was before', () => {
+test('one change can be left out, and the rest stays exactly as shown', () => {
   const k = setup();
-  const one = k.read('interfaces/support-group/rules.md')!.replace('tag the group lead under', 'tag Kemi under');
-  const shown = draftText({ docs: { 'timings.md': k.read('timings.md')!.replace('1 minute', '5 minutes'), 'interfaces/support-group/rules.md': one, 'interfaces/choir/brief.md': 'They sing.', 'guardrails.md': '' }, assumed: ['Quiet hours stay'] }, k.read, chatName);
-  assert.match(shown, /Everywhere: timings — changed[\s\S]*Before[\s\S]*> pickup_wait: 1 minute[\s\S]*After[\s\S]*> pickup_wait: 5 minutes/);
-  assert.match(shown, /Support group: rules — changed[\s\S]*> \*\*S2 · Ask who will handle it\*\*[\s\S]*tag Kemi under/);
-  assert.doesNotMatch(shown, /S3 ·|lead_wait/);
-  assert.match(shown, /Choir \(not added yet\): what it is — new\s+They sing\./);
-  assert.match(shown, /what must never happen — removed\s+> - \*\*G1\*\* Never say/);
-  assert.match(shown, /I assumed\s+- Quiet hours stay/);
+  const text = k.read(HERE)!;
+  k.saveDraft({ docs: { [HERE]: text.replace('give the team a minute,', 'give the team five minutes,').replace('within 10 minutes', 'within an hour'), 'rules.md': `${k.read('rules.md')}\nNever shout.` } });
+  assert.deepEqual(k.draftChanges().map((c) => [c.path, c.index, c.heading]), [['rules.md', 0, null], [HERE, 0, '# When someone brings a problem'], [HERE, 1, '# Who takes it']]);
+  const { stamp } = k.draft()!;
+  assert.throws(() => k.leaveOut(HERE, 0, said('m1', 'p2'), stamp), /Only the project admin/);
+  k.leaveOut(HERE, 0, admin, stamp);
+  assert.throws(() => k.leaveOut(HERE, 0, admin, stamp), /changed since this was shown/);
+  assert.match(k.draft()!.leftOut[0]!.now[0]!, /five minutes/);
+  k.leaveOut('rules.md', 0, admin, k.draft()!.stamp);
+  assert.deepEqual(Object.keys(k.draft()!.docs), [HERE]);
+  k.acceptDraft(admin, k.draft()!.stamp);
+  assert.equal(k.read(HERE), text.replace('within 10 minutes', 'within an hour'));
+});
+
+test('a text the admin edits by hand while a draft is open keeps their words, and the draft keeps its other changes', () => {
+  const k = setup();
+  const text = k.read(HERE)!;
+  k.saveDraft({ docs: { [HERE]: text.replace('give the team a minute,', 'give the team five minutes,').replace('within 10 minutes', 'within an hour') } });
+  k.write(HERE, `${text.replace('within 10 minutes', 'within 20 minutes').replace('greetings, jokes, prayers', 'greetings and jokes')}\nA new last paragraph.`, admin);
+  const draft = k.draft()!;
+  assert.deepEqual(k.draftChanges().map((c) => c.now[0]!.includes('five minutes')), [true]);
+  assert.match(draft.docs[HERE]!, /within 20 minutes[\s\S]*greetings and jokes[\s\S]*A new last paragraph/);
+  assert.deepEqual(draft.clashes.map((c) => [c.path, /20 minutes/.test(c.hand[0]!), /an hour/.test(c.draft[0]!)]), [[HERE, true, true]]);
+  k.acceptDraft(admin);
+  assert.match(k.read(HERE)!, /five minutes[\s\S]*within 20 minutes[\s\S]*greetings and jokes[\s\S]*A new last paragraph/);
+  // Someone who makes the drafted change themselves leaves nothing to draft.
+  const rules = k.read('rules.md')!;
+  k.saveDraft({ docs: { 'rules.md': `${rules}\nNever shout.` } });
+  k.write('rules.md', `${rules}\nNever shout.`, admin);
+  assert.deepEqual(k.draft()!.docs, {});
+});
+
+test('fitting loses nothing, whatever both sides did', () => {
+  assert.deepEqual(fit(['a', 'b', 'c'], ['a', 'B', 'c'], ['a', 'b', 'c', 'd']), { text: ['a', 'B', 'c', 'd'], clashes: [] });
+  assert.deepEqual(fit(['a', 'b'], ['A', 'b'], ['a', 'B']), { text: ['A', 'B'], clashes: [] });
+  assert.deepEqual(fit(['a'], ['a', 'x'], ['a', 'y']), { text: ['a', 'y', 'x'], clashes: [] });
+  assert.deepEqual(fit(['a', 'b'], ['a'], ['a', 'B']), { text: ['a', 'B'], clashes: [{ was: ['b'], hand: ['B'], draft: [] }] });
+  assert.deepEqual(fit(['a', 'b'], ['a', 'B'], ['a']), { text: ['a'], clashes: [{ was: ['b'], hand: [], draft: ['B'] }] });
+  assert.deepEqual(fit([], ['x'], []), { text: ['x'], clashes: [] });
+  assert.deepEqual(fit(['a'], ['a', 'x'], ['a', 'x']), { text: ['a', 'x'], clashes: [] });
+  assert.deepEqual(fit(['a', 'b', 'c'], ['x'], ['a', 'b', 'c', 'd']), { text: ['x', 'd'], clashes: [] });
+  // Every word of the admin's stays, and every word the draft added is either in the text or in a clash.
+  const letters = ['a', 'b', 'c', 'd', 'e']; let seed = 7;
+  const random = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const changed = (base: string[], mark: string) => base.flatMap((x) => { const r = random(6); return r === 0 ? [] : r === 1 ? [`${x}${mark}`] : r === 2 ? [x, `new${mark}${random(99)}`] : [x]; });
+  for (let i = 0; i < 500; i++) {
+    const base = letters.slice(0, 1 + random(5)); const draft = changed(base, 'D'); const hand = changed(base, 'H');
+    const { text, clashes } = fit(base, draft, hand);
+    for (const word of hand.filter((x) => !base.includes(x))) assert.ok(text.includes(word), `${word} lost: ${JSON.stringify({ base, draft, hand, text })}`);
+    for (const word of draft.filter((x) => !base.includes(x))) assert.ok(text.includes(word) || clashes.some((c) => c.draft.includes(word)), `${word} lost: ${JSON.stringify({ base, draft, hand, text })}`);
+  }
+});
+
+test('what would change is shown in full, with what it was before and where', () => {
+  const k = setup();
+  const one = k.read(HERE)!.replace('give the team a minute', 'give the team five minutes');
+  const shown = draftText({ docs: { 'settings.md': k.read('settings.md')!.replace('10pm to 7am', '9pm to 6am'), [HERE]: one, 'interfaces/choir/instructions.md': '# Who we are\n\nThey sing.', 'rules.md': '' }, assumed: ['They work on Sundays'] }, k.read, nameOf);
+  assert.match(shown, /The whole project: settings — changed[\s\S]*Before[\s\S]*> Quiet hours: 10pm to 7am[\s\S]*After[\s\S]*> Quiet hours: 9pm to 6am/);
+  assert.match(shown, /Support group: instruction set — changed\s+\*Under "When someone brings a problem"\*[\s\S]*Before[\s\S]*a minute[\s\S]*After[\s\S]*five minutes/);
+  assert.doesNotMatch(shown, /Time zone|within 10 minutes/);
+  assert.match(shown, /Choir \(not added yet\): instruction set — new\s+## Who we are\s+They sing\./);
+  assert.match(shown, /rule set — removed\s+> \*\*R1\*\* Never say/);
+  assert.match(shown, /I assumed\s+- They work on Sundays/);
 });
 
 test('someone who saw an earlier draft is shown only what is different, unless the instructions themselves changed', () => {
   const k = setup();
-  k.saveDraft({ docs: { 'brief.md': 'We sing.\n\nOn Sundays.', 'guardrails.md': '- **G1** Never shout.' }, assumed: ['English', 'No emojis'] });
+  k.saveDraft({ docs: { 'instructions.md': 'We sing.\n\nOn Sundays.', 'rules.md': 'Never shout.' }, assumed: ['English', 'No emojis'] });
   assert.equal(k.draft()!.seen, null);
   k.draftShown('m5');
-  k.saveDraft({ docs: { 'brief.md': 'We sing.\n\nOn Fridays.', 'guardrails.md': null, 'interfaces/support-group/brief.md': 'Singers.' }, assumed: ['English', 'Kemi leads'] });
+  k.saveDraft({ docs: { 'instructions.md': 'We sing.\n\nOn Fridays.', 'rules.md': null, [HERE]: 'Singers.' }, assumed: ['English', 'Kemi leads'] });
   const draft = k.draft()!;
   assert.equal(draft.shownIn, null);
-  const text = sinceSeen(draft, draft.seen!, k.read, chatName);
-  assert.match(text, /what it is\s+\*\*Before\*\*\s+> On Sundays\.\s+\*\*After\*\*\s+> On Fridays\./);
+  const text = sinceSeen(draft, draft.seen!, k.read, nameOf);
+  assert.match(text, /instruction set\s+\*\*Before\*\*\s+> On Sundays\.\s+\*\*After\*\*\s+> On Fridays\./);
   assert.doesNotMatch(text, /We sing|English/);
-  assert.match(text, /what must never happen — left as it is now/);
-  assert.match(text, /Support group: what it is — changed[\s\S]*Singers/);
+  assert.match(text, /rule set — left as it is now/);
+  assert.match(text, /Support group: instruction set — changed[\s\S]*Singers/);
   assert.match(text, /I also assumed\s+- Kemi leads\s+## No longer assumed\s+- No emojis/);
-  k.write('brief.md', 'Changed on the dashboard', admin);
+  k.write('instructions.md', 'Changed on the dashboard', admin);
   assert.equal(k.draft()!.seen, null);
 });
 
 test('changes far apart are kept apart, and moved or repeated parts lose nothing', () => {
-  assert.deepEqual(changes('a\n\nb\n\nc\n\nd', 'A\n\nb\n\nc\n\nd\n\ne'), [{ was: ['a'], now: ['A'] }, { was: [], now: ['e'] }]);
-  assert.deepEqual(changes('a', 'a'), []);
-  for (const [x, y] of [['a\n\nb\n\na', 'b\n\na\n\nb'], ['', 'a'], ['a\n\na', 'a'], ['| x | 1 |\n| y | 2 |', '| x | 1 |\n| z | 3 |\n| y | 2 |']] as const) {
+  const pairs = (before: string, after: string) => changesIn('instructions.md', before, after).map(({ was, now }) => ({ was, now }));
+  assert.deepEqual(pairs('a\n\nb\n\nc\n\nd', 'A\n\nb\n\nc\n\nd\n\ne'), [{ was: ['a'], now: ['A'] }, { was: [], now: ['e'] }]);
+  assert.deepEqual(pairs('a', 'a'), []);
+  assert.deepEqual(pairs('# Head\ntext', '# Head\n\ntext\n'), [], 'only the spacing differs');
+  for (const [x, y] of [['a\n\nb\n\na', 'b\n\na\n\nb'], ['', 'a'], ['a\n\na', 'a'], ['# a\n\nb', 'b\n\n# a']] as const) {
     const parts = (t: string) => t.split(/\n+/).filter(Boolean).sort();
-    const c = changes(x, y);
+    const c = pairs(x, y);
     assert.deepEqual([...parts(x), ...c.flatMap((d) => d.now)].sort(), [...parts(y), ...c.flatMap((d) => d.was)].sort());
+    c.forEach((_, i) => assert.notEqual(without('instructions.md', x, y, i), undefined));
+    assert.equal(without('instructions.md', x, y, c.length), undefined);
   }
-  assert.equal(docTitle('playbooks/missing_camp_id/SKILL.md', chatName), 'How to handle: missing camp id');
+  assert.equal(docTitle('playbooks/missing_camp_id/SKILL.md', nameOf), 'Skill: missing camp id');
 });
 
 test('the advice finds what would not work, and is silent about the camp', () => {
-  const chats = ['support-group', 'team-group', 'lead-chat', 'terminal'];
-  const look = (docs: Record<string, string>) => advice(Object.keys(docs), (path) => docs[path] ?? camp[path], chats).join('\n');
+  const look = (docs: Record<string, string>) => advice(Object.keys(docs), (path) => docs[path] ?? camp[path]).join('\n');
   assert.equal(look(camp), '');
-  assert.match(look({ 'rules.md': '**P1 · Greet**\n- **Do:** wait `greet_wait`\n\n**P1 · Again**\n- **When:** x\n- **Do:** y\n- **Strength:** must' }), /P1 is used twice[\s\S]*P1 doesn't say "When" or "Strength"[\s\S]*`greet_wait`, which isn't in the timings/);
-  assert.match(look({ 'rules.md': 'Be nice to everyone.' }), /no rule could be recognised/);
-  assert.deepEqual(notAdded(['rules.md', 'interfaces/choir/rules.md', 'interfaces/choir/brief.md', 'interfaces/team-group/brief.md'], chats), ['choir']);
-  assert.match(look({ 'interfaces/team-group/rules.md': '**S1 · Mine**\n- **When:** a\n- **Do:** b\n- **Strength:** must' }), /^$/);
-  assert.match(look({ 'interfaces/support-group/rules.md': `${camp['interfaces/support-group/rules.md']}\n\n${[12, 13, 14].map((n) => `**S${n} · More**\n- **When:** a\n- **Do:** b\n- **Strength:** must`).join('\n\n')}` }), /21 rules apply together/);
-  assert.match(look({ 'brief.md': 'Kemi (@p2) leads.' }), /names someone by their ID/);
-  assert.match(look({ 'timings.md': 'Wait a bit' }), /timings must be a table/);
+  assert.match(look({ 'instructions.md': 'Kemi (@p2) leads. See §4.' }), /names someone by their ID[\s\S]*points to a paragraph by its number/);
+  assert.match(look({ 'instructions.md': 'word '.repeat(2_000) }), /2000 words/);
+  assert.match(look({ 'rules.md': 'word '.repeat(80) }), /is long for a rule/);
+  assert.match(look({ 'interfaces/support-group/rules.md': Array.from({ length: 16 }, (_, i) => `Never do ${i}.`).join('\n\n') }), /21 rules apply together/);
+  assert.equal(look({ 'rules.md': '**R4** Never do it.' }), '');
+  assert.deepEqual(notAdded(['rules.md', 'interfaces/choir/rules.md', 'interfaces/choir/instructions.md', 'interfaces/team-group/instructions.md'], ['support-group', 'team-group']), ['choir']);
 });

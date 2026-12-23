@@ -2,15 +2,16 @@
 // What differs is that our team does the fixing, so this studies what people asked, decided and did.
 import type { Board, Issue } from '../board/index.ts';
 import type { Interface, Interfaces, Message } from '../interfaces/index.ts';
-import type { Knowledge } from '../knowledge/index.ts';
+import type { Knowledge, Words } from '../knowledge/index.ts';
 import type { Project, ProjectPeople } from '../projects/index.ts';
 import { shortTime } from '../shared/time.ts';
 import type { Store } from './store.ts';
-import { issueText } from './tools.ts';
+import { markedText } from './prompt.ts';
+import { issueText, teamPlace } from './tools.ts';
 import { issueLine, itemLine, messageLine, plain, playbookText, type Looks } from './view.ts';
 
 export type LookBackParts = { project: Project; interfaces: Interfaces; board: Board; knowledge: Knowledge; people: ProjectPeople; store: Store; look: Looks; now: Date };
-export type Material = { chat: Interface; system: string; prompt: string };
+export type Material = { chat: Interface; words: Words; system: string; prompt: string };
 
 const HOW = `You are {botName}, looking back over your team's work to get better at it. Nobody sees this. You can't write in a chat or change the board, only what you remember.
 
@@ -21,7 +22,7 @@ Your team fixes the issues; you notice, ask, remember and remind. So study what 
 - True or done across the project: project.
 - Only in one chat: chat. About someone registered: person:<ID>.
 - About one issue: that issue's memory, with update_memory.
-- Something the admin wrote caused the mistake: tell_admin, and change nothing.
+- Something the admin wrote caused the mistake: tell_admin with the mark of those words, and learn nothing. What they wrote beats what you learn, so it would happen again.
 
 # How to do it well
 - Read the playbook first. Fix or complete what is there before adding anything. One playbook covers a kind of issue, not one case.
@@ -48,11 +49,12 @@ const open = (issue: Issue) => issue.status === 'new' || issue.status === 'in_pr
 
 function shared({ project, interfaces, knowledge, people, look, now }: LookBackParts) {
   const chats = interfaces.list(project.id);
+  const words = knowledge.words(chats.map((c) => c.slug));
   return {
+    words,
     system: HOW.replace('{botName}', project.botName),
     basics: `Now: ${shortTime(now, look.timeZone)}\n`
-      + block('project_brief', [knowledge.read('brief.md') ?? ''].filter(Boolean))
-      + block('instructions_already_given', ['guardrails.md', 'rules.md', ...chats.map((c) => `interfaces/${c.slug}/rules.md`)].flatMap((path) => { const text = knowledge.read(path); return text ? [`${path}:\n${text.trim()}`] : []; }))
+      + block('instructions_already_given', ['', ...chats.map((c) => `interfaces/${c.slug}/`)].flatMap((folder) => { const text = markedText(knowledge, words, folder); return text ? [`${folder ? chats.find((c) => folder.endsWith(`/${c.slug}/`))!.name : 'The whole project'}:\n${text}`] : []; }))
       + block('people', people.list().map((p) => `${p.name} (${p.id}${p.team ? ', team' : ''}${p.admin ? ', admin' : ''})${p.about ? `: ${p.about}` : ''}`))
       + block('project_memory', knowledge.items('project').map((i) => itemLine(i, look.timeZone)))
       + block('playbooks', knowledge.playbooks().map((p) => `${p.name}: ${plain(p.when, 200)}`))
@@ -78,9 +80,9 @@ export function lookBackOnIssue(parts: LookBackParts, number: number): Material 
   const story = [...messages.values()].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))).slice(-60);
   const alike = board.list({ type: issue.type }).filter((i) => i.number !== number && !open(i)).slice(0, 5);
   const log = board.log(number).filter((e) => e.action !== 'memory' && e.action !== 'said');
-  const { system, basics } = shared(parts);
+  const { words, system, basics } = shared(parts);
   return {
-    chat, system,
+    chat, words, system,
     prompt: `${basics}${block('playbook_for_this_kind', knowledge.playbooks().some((p) => p.name === issue.type) ? [playbookText(issue.type, knowledge, look.timeZone)] : [`There is no playbook for ${issue.type} yet.`])}`
       + block('people_memory', [...new Set([issue.assignee, ...issue.helpers])].flatMap((id) => (id ? knowledge.items(`person:${id}`).map((i) => `${id} ${itemLine(i, look.timeZone)}`) : [])))
       + block('earlier_issues_of_this_kind', alike.map((i) => issueText({ board, knowledge, people, look }, i.number)))
@@ -95,15 +97,15 @@ export function lookBackOnIssue(parts: LookBackParts, number: number): Material 
 export function lookBackOnDay(parts: LookBackParts, since: string | null): Material | undefined {
   const { project, interfaces, board, knowledge, people, store, look } = parts;
   const chats = interfaces.list(project.id);
-  const chat = chats.find((c) => c.slug === knowledge.timing('tell_learning')) ?? chats[0];
+  const chat = teamPlace(chats, knowledge) ?? chats[0];
   if (!chat) return undefined;
   const runs = store.runsSince(project.id, since ?? '').filter((r) => r.interfaceId !== 'look-back');
   const from = since ?? new Date(parts.now.getTime() - 86_400_000).toISOString();
   const issues = board.list().filter((i) => i.updatedAt > from).slice(0, 40);
   const said = chats.flatMap((c) => interfaces.history(project.id, c.id, { limit: 150 }).filter((m) => m.at > from && (m.from?.person?.team || m.from === null)).map((m) => `${c.slug} ${messageLine(m, look)}`)).slice(-120);
-  const { system, basics } = shared(parts);
+  const { words, system, basics } = shared(parts);
   return {
-    chat, system,
+    chat, words, system,
     prompt: `${basics}${block('playbooks_in_full', knowledge.playbooks().map((p) => playbookText(p.name, knowledge, look.timeZone)))}`
       + block('chat_memory', knowledge.items(`chat:${chat.id}`).map((i) => itemLine(i, look.timeZone)))
       + block('people_memory', people.list().flatMap((p) => knowledge.items(`person:${p.id}`).map((i) => `${p.name} (${p.id}) ${itemLine(i, look.timeZone)}`)))

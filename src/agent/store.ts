@@ -24,11 +24,14 @@ export const agentSchema: ModuleSchema = {
 /** One chat's continuing conversation with the AI. `handled` is the last message it has dealt with. */
 export type Session = { summary: string; transcript: AiMessage[]; handled: string | null; updatedAt: string };
 
-/** What the AI saw, did and thought in one run. The inspector answers from this. */
+/** The admin's words an action rested on, as they were then. */
+export type Resting = { id: string; path: string; text: string };
+
+/** What the AI saw, did and thought in one run. When it is asked why, it answers from this. */
 export type Run = {
   /** `interfaceId` is 'look-back' when it was looking back instead of taking part in a chat. */
   id: number; project: string; interfaceId: string; startedAt: string; endedAt: string; model: string | null;
-  saw: string; steps: { tool: string; args: unknown; result: string; refused: boolean }[]; note: string; error: string | null;
+  saw: string; steps: { tool: string; args: unknown; result: string; refused: boolean; words?: Resting[] }[]; note: string; error: string | null;
   tokensIn: number; tokensOut: number; cost: number;
 };
 

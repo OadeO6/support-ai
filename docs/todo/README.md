@@ -65,13 +65,15 @@ The pages are listed in the [design brief](../product/dashboard-design.md#pages)
 
 What the pages need underneath.
 
-- [ ] An instruction set and a rule set for the project and each interface, instead of briefs, rules, guardrails, timings and examples
-- [ ] Every action names the paragraph, rule, skill or memory item behind it
-- [ ] A few values that code obeys become settings
-- [ ] The draft: leave out one change, and fit it onto a text that was edited by hand meanwhile
-- [ ] Our camp's instructions rewritten, and all conversations replayed with a real AI
-- [ ] Telling "I learned it" from "your instructions cause this"
-- [ ] Working on instructions from every interface only the admin uses
+- [x] An instruction set and a rule set for the project and each interface, instead of briefs, rules, guardrails, timings and examples
+- [x] Every action names the paragraph, rule, skill or memory item behind it
+- [x] A few values that code obeys become settings
+- [x] The draft: leave out one change, and fit it onto a text that was edited by hand meanwhile
+- [x] Our camp's instructions rewritten
+- [ ] All conversations replayed with a real AI. Camp 1, 4, 13 and interview 303 passed 15 of 15 on 2026-12-23
+- [x] Telling "I learned it" from "your instructions cause this", in code
+- [ ] The same with a real AI, in stories of its own
+- [x] Working on instructions from every interface only the admin uses
 - [ ] An issue's description, details, labels and list of what it waits for
 - [ ] The web interface, and one shared conversation if the owner agrees
 

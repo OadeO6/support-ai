@@ -10,7 +10,7 @@
 | **Interfaces** | Registered chats, their purpose and rules, [chat adapters](chat-adapters.md) | Receive and send messages |
 | **Issue board** | Issues, blockers, assignees, logs | Create, change, search and show issues |
 | **Approvals** | Requests, answers, permission rules | Ask for a go-ahead and check whether it was given |
-| **Knowledge** | Playbooks, lessons, issue memories and references, guardrails | Look up and save what was learned |
+| **Knowledge** | Instruction sets, rule sets, their draft, playbooks, memory | Look up and save what was learned |
 | **Media** | Files and the text taken from them | Read an image or PDF |
 | **Agent** | Running the AI with context, tools and skills | Handle a message or a background job |
 | **AI accounts** | Logins, limits, switching | Make a model call |

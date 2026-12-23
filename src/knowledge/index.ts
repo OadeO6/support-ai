@@ -1,13 +1,16 @@
+import { createHash } from 'node:crypto';
 import type { People } from '../projects/index.ts';
 import { Refused, wordOf, type Change } from '../shared/change.ts';
 import type { Db, ModuleSchema } from '../shared/db.ts';
 import { anyWord } from '../shared/search.ts';
 import { realClock, type Clock } from '../shared/time.ts';
-import { findRules } from './draft.ts';
-import { KINDS, levelOf, LIMITS, type Doc, type Draft, type Kind, type Knowledge, type Level, type MemoryItem, type NewItem, type Place, type Playbook, type Rule } from './api.ts';
+import { KINDS, levelOf, LIMITS, type Doc, type Draft, type Kind, type Knowledge, type Level, type MemoryItem, type NewItem, type Paragraph, type Place, type Playbook, type Rule } from './api.ts';
+import { changesIn, parts, together, without } from './draft.ts';
+import { checkSettings, fit, isHeading, numbered, paragraphsOf, rulesOf, settingIn, settled } from './texts.ts';
 
 export * from './api.ts';
-export { advice, draftText, notAdded, sinceSeen } from './draft.ts';
+export { advice, docTitle, draftText, notAdded, sinceSeen, type TextChange } from './draft.ts';
+export { isHeading, paragraphsOf, type Clash, type Setting } from './texts.ts';
 
 export const knowledgeSchema: ModuleSchema = {
   module: 'knowledge',
@@ -28,10 +31,15 @@ export const knowledgeSchema: ModuleSchema = {
     CREATE TABLE memory_locks (project TEXT NOT NULL, place TEXT NOT NULL, PRIMARY KEY (project, place));
   `, `
     CREATE TABLE drafts (project TEXT PRIMARY KEY, docs TEXT NOT NULL, assumed TEXT NOT NULL, notes TEXT NOT NULL, at TEXT NOT NULL, shown TEXT, shownIn TEXT);
+  `, `
+    ALTER TABLE drafts ADD COLUMN clashes TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE drafts ADD COLUMN leftOut TEXT NOT NULL DEFAULT '[]';
   `],
 };
 
-const PATH = /^(brief|guardrails|rules|timings)\.md$|^(playbooks|reference)\/[a-z0-9_-]+(\/[a-z0-9_-]+)?\.md$|^playbooks\/[a-z0-9_-]+\/SKILL\.md$|^interfaces\/[a-z0-9-]+\/(brief|rules|timings|examples)\.md$/;
+const PATH = /^(instructions|rules|settings)\.md$|^interfaces\/[a-z0-9-]+\/(instructions|rules|settings)\.md$|^reference\/[a-z0-9_-]+\.md$|^playbooks\/[a-z0-9_-]+\/SKILL\.md$/;
+const isRules = (path: string) => /(^|\/)rules\.md$/.test(path);
+const isSettings = (path: string) => /(^|\/)settings\.md$/.test(path);
 /** Kinds where there is only ever one item in a place. */
 const SINGLE: Kind[] = ['next', 'when'];
 const NEEDS_KEY: Kind[] = ['need', 'have', 'ref'];
@@ -41,14 +49,6 @@ const MAX_TEXT = 300;
 /** The most a chat remembers about one person outside the project, in characters. */
 const STRANGER_LIMIT = 400;
 
-function tableValue(content: string | undefined, name: string): string | undefined {
-  for (const line of content?.split('\n') ?? []) {
-    const cells = line.split('|').map((cell) => cell.trim());
-    if (cells[1]?.replaceAll('`', '') === name) return cells[2] || undefined;
-  }
-  return undefined;
-}
-
 export function openKnowledge(db: Db, project: string, people: People, clock: Clock = realClock): Knowledge {
   const now = () => clock.now().toISOString();
   const person = (change: Change) => { const id = wordOf(change); return id === undefined ? undefined : people.get(id); };
@@ -56,10 +56,39 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
   const latest = 'SELECT path, content, version, at, by FROM docs AS d WHERE project = ? AND version = (SELECT MAX(version) FROM docs WHERE project = d.project AND path = d.path)';
   const doc = (path: string) => db.prepare(`${latest} AND path = ?`).get(project, path) as Doc | undefined;
   const read = (path: string) => doc(path)?.content || undefined;
-  const checkPath = (path: string) => { if (!PATH.test(path)) throw new Refused(`"${path}" isn't a place instructions can be kept.`); };
-  const tidyText = (content: string) => (content.trim() ? `${content.trim()}\n` : '');
+  const checkPath = (path: string) => { if (!PATH.test(path)) throw new Refused(`"${path}" isn't a place instructions can be kept. There are "instructions.md", "rules.md" and "settings.md", the same under "interfaces/<short name>/", and "reference/<name>.md".`); };
+  const tidyText = (path: string, content: string) => {
+    const text = isSettings(path) ? checkSettings(content, path.includes('/')) : content.trim();
+    return text ? `${text}\n` : '';
+  };
+  /** Numbers are never used twice in a project, not even after a rule is gone. */
+  const withNumbers = (path: string, content: string) => {
+    if (!isRules(path) || !content) return content;
+    const ever = (db.prepare("SELECT path, content FROM docs WHERE project = ? AND (path = 'rules.md' OR path LIKE 'interfaces/%/rules.md')").all(project) as { path: string; content: string }[])
+      .flatMap((d) => rulesOf(d.content).flatMap((r) => ('number' in r && r.number !== null ? [{ path: d.path, number: r.number }] : [])));
+    let last = Math.max(0, ...ever.map((e) => e.number));
+    return `${numbered(content, (n) => ever.some((e) => e.path === path && e.number === n), () => ++last)}\n`;
+  };
   /** What the admin sees: the draft, and what is in effect now where it would change something. */
-  const picture = (docs: Record<string, string>, assumed: string[]) => JSON.stringify({ docs: Object.fromEntries(Object.keys(docs).sort().map((path) => [path, docs[path]])), assumed, over: Object.fromEntries(Object.keys(docs).sort().map((path) => [path, read(path) ?? ''])) });
+  const picture = (docs: Record<string, string>, assumed: string[]): string => JSON.stringify({ docs: Object.fromEntries(Object.keys(docs).sort().map((path) => [path, docs[path]])), assumed, over: Object.fromEntries(Object.keys(docs).sort().map((path) => [path, read(path) ?? ''])) });
+
+  const keep = (draft: Pick<Draft, 'docs' | 'assumed' | 'notes' | 'clashes' | 'leftOut'>) => db.prepare(`INSERT INTO drafts (project, docs, assumed, notes, clashes, leftOut, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (project) DO UPDATE SET docs = excluded.docs, assumed = excluded.assumed, notes = excluded.notes, clashes = excluded.clashes, leftOut = excluded.leftOut, at = excluded.at`)
+    .run(project, JSON.stringify(draft.docs), JSON.stringify(draft.assumed), draft.notes, JSON.stringify(draft.clashes), JSON.stringify(draft.leftOut), now());
+  const sameText = (path: string, a: string, b: string) => changesIn(path, a, b).length === 0;
+  const checkStamp = (draft: Draft, stamp: string | undefined) => { if (stamp !== undefined && stamp !== draft.stamp) throw new Refused('The draft has changed since this was shown. Look at it again.'); };
+  /** The admin changed a text that the draft changes too. Without this, accepting the draft would bring the old words back over theirs. */
+  const refit = (path: string, before: string, after: string) => {
+    const draft = self.draft();
+    const content = draft?.docs[path];
+    if (!draft || content === undefined) return;
+    if (content === '') return;
+    const { text, clashes } = fit(parts(path, before), parts(path, content), parts(path, after));
+    const fitted = tidyText(path, together(path, text));
+    const docs = { ...draft.docs, [path]: fitted };
+    if (sameText(path, after, fitted)) delete docs[path];
+    keep({ ...draft, docs, clashes: [...draft.clashes, ...clashes.map((c) => ({ path, ...c }))] });
+  };
 
   const toItem = (row: any): MemoryItem => {
     const use = db.prepare('SELECT COUNT(*) AS used, COALESCE(SUM(worked), 0) AS worked FROM memory_use WHERE project = ? AND item = ?').get(project, row.id) as { used: number; worked: number };
@@ -138,16 +167,21 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
       const by = person(change);
       if (!by?.admin) throw new Refused('Only the project admin can change the instructions.');
       checkPath(path);
-      const text = tidyText(content);
-      const current = doc(path);
-      if (current?.content === text) return current;
-      const saved: Doc = { path, content: text, version: (current?.version ?? 0) + 1, at: now(), by: by.id };
-      db.prepare('INSERT INTO docs (project, path, version, content, by, at) VALUES (?, ?, ?, ?, ?, ?)').run(project, path, saved.version, text, by.id, saved.at);
-      return saved;
+      return db.transaction(() => {
+        const text = withNumbers(path, tidyText(path, content));
+        const current = doc(path);
+        if (current?.content === text) return current;
+        const saved: Doc = { path, content: text, version: (current?.version ?? 0) + 1, at: now(), by: by.id };
+        db.prepare('INSERT INTO docs (project, path, version, content, by, at) VALUES (?, ?, ?, ?, ?, ?)').run(project, path, saved.version, text, by.id, saved.at);
+        refit(path, current?.content ?? '', text);
+        return saved;
+      })();
     },
     versions: (path) => db.prepare('SELECT path, content, version, at, by FROM docs WHERE project = ? AND path = ? ORDER BY version DESC').all(project, path) as Doc[],
     load(files, change) {
-      db.transaction(() => { for (const [path, content] of Object.entries(files)) self.write(path, content, change); }).immediate();
+      // The project's own first, so its rules get the lowest numbers.
+      const paths = Object.keys(files).sort((a, b) => Number(a.includes('/')) - Number(b.includes('/')) || a.localeCompare(b));
+      db.transaction(() => { for (const path of paths) self.write(path, files[path]!, change); })();
     },
     export: () => Object.fromEntries(self.docs().map((d) => [d.path, d.content])),
 
@@ -158,45 +192,73 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
       const assumed = JSON.parse(row.assumed) as string[];
       const shown = row.shown ? JSON.parse(row.shown) as { docs: Draft['docs']; assumed: string[]; over: Record<string, string> } : null;
       const stands = shown !== null && Object.entries(shown.over).every(([path, content]) => (read(path) ?? '') === content);
-      return { docs, assumed, notes: row.notes, at: row.at, shownIn: row.shown === picture(docs, assumed) ? row.shownIn : null, seen: stands ? { docs: shown.docs, assumed: shown.assumed } : null };
+      const exactly = picture(docs, assumed);
+      return {
+        docs, assumed, notes: row.notes, clashes: JSON.parse(row.clashes), leftOut: JSON.parse(row.leftOut), at: row.at,
+        shownIn: row.shown === exactly ? row.shownIn : null, seen: stands ? { docs: shown.docs, assumed: shown.assumed } : null,
+        stamp: createHash('sha256').update(exactly).digest('hex').slice(0, 16),
+      };
     },
     saveDraft({ docs = {}, assumed, notes }) {
       const current = self.draft();
       const all = { ...current?.docs };
       for (const [path, content] of Object.entries(docs)) {
         checkPath(path);
-        if (content === null || tidyText(content) === (read(path) ?? '')) delete all[path]; else all[path] = tidyText(content);
+        const text = content === null ? null : tidyText(path, content);
+        if (text === null || sameText(path, read(path) ?? '', text)) delete all[path]; else all[path] = text;
       }
-      db.prepare(`INSERT INTO drafts (project, docs, assumed, notes, at) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT (project) DO UPDATE SET docs = excluded.docs, assumed = excluded.assumed, notes = excluded.notes, at = excluded.at`)
-        .run(project, JSON.stringify(all), JSON.stringify(assumed ?? current?.assumed ?? []), notes?.trim() ?? current?.notes ?? '', now());
+      keep({ docs: all, assumed: assumed ?? current?.assumed ?? [], notes: notes?.trim() ?? current?.notes ?? '',
+        // Once the bot has written a text again, what clashed in it has been dealt with.
+        clashes: (current?.clashes ?? []).filter((c) => !(c.path in docs)), leftOut: current?.leftOut ?? [] });
       return self.draft()!;
     },
     draftShown(message) {
       const draft = self.draft();
       if (draft) db.prepare('UPDATE drafts SET shown = ?, shownIn = ? WHERE project = ?').run(picture(draft.docs, draft.assumed), message, project);
     },
-    acceptDraft(change) {
+    acceptDraft(change, stamp) {
       const draft = self.draft();
       if (!person(change)?.admin) throw new Refused('Only the project admin can accept a draft.');
       if (!draft || Object.keys(draft.docs).length === 0) throw new Refused('There is nothing in the draft to accept.');
       const said = change.source?.match(/^m(\d+)$/)?.[1];
       if (said && draft.shownIn === null) throw new Refused("They haven't seen the draft as it is now. Show it first, then ask.");
       if (said && Number(said) <= Number(draft.shownIn!.slice(1))) throw new Refused('That was said before they saw the draft. Wait for their answer to it.');
-      db.transaction(() => { self.load(draft.docs, change); self.dropDraft(change); }).immediate();
+      checkStamp(draft, stamp);
+      db.transaction(() => { self.dropDraft(change); self.load(draft.docs, change); }).immediate();
       return Object.keys(draft.docs).sort();
+    },
+    draftChanges: () => Object.entries(self.draft()?.docs ?? {}).sort(([a], [b]) => Number(a.includes('/')) - Number(b.includes('/')) || a.localeCompare(b)).flatMap(([path, content]) => changesIn(path, read(path) ?? '', content)),
+    leaveOut(path, index, change, stamp) {
+      const draft = self.draft();
+      if (!person(change)?.admin) throw new Refused('Only the project admin can change what is in the draft.');
+      const content = draft?.docs[path];
+      if (!draft || content === undefined) throw new Refused('That is no longer in the draft.');
+      checkStamp(draft, stamp);
+      const now = read(path) ?? '';
+      const left = changesIn(path, now, content)[index];
+      const text = without(path, now, content, index);
+      if (!left || text === undefined) throw new Refused('That is no longer in the draft.');
+      const tidy = tidyText(path, text);
+      const docs = { ...draft.docs, [path]: tidy };
+      if (sameText(path, now, tidy)) delete docs[path];
+      keep({ ...draft, docs, leftOut: [...draft.leftOut, { path, was: left.was, now: left.now }].slice(-10) });
     },
     dropDraft(change) {
       if (!person(change)?.admin) throw new Refused('Only the project admin can throw a draft away.');
       db.prepare('DELETE FROM drafts WHERE project = ?').run(project);
     },
 
-    rules(chat) {
-      const paths = ['guardrails.md', ...(chat ? [`interfaces/${chat}/rules.md`] : []), 'rules.md'];
-      return paths.flatMap((path) => findRules(path, read(path) ?? ''));
+    words(slugs) {
+      const docs = self.docs().filter((d) => /(^|\/)(instructions|rules)\.md$/.test(d.path)).sort((a, b) => Number(a.path.includes('/')) - Number(b.path.includes('/')) || a.path.localeCompare(b.path));
+      // Counted over the whole project, so a mark means the same words in every interface.
+      let n = 0;
+      const holds = ({ path }: { path: string }) => slugs === undefined || !path.includes('/') || slugs.some((slug) => path.startsWith(`interfaces/${slug}/`));
+      return {
+        paragraphs: docs.filter((d) => !isRules(d.path)).flatMap(({ path, content }) => paragraphsOf(content).filter((text) => !isHeading(text)).map((text): Paragraph => ({ id: `§${++n}`, path, text }))).filter(holds),
+        rules: docs.filter((d) => isRules(d.path) && holds(d)).flatMap(({ path, content }) => rulesOf(content).flatMap((r): Rule[] => ('text' in r ? [{ id: `R${r.number}`, text: r.text, path }] : []))),
+      };
     },
-    timing: (name, chat) => (chat ? tableValue(read(`interfaces/${chat}/timings.md`), name) : undefined) ?? tableValue(read('timings.md'), name),
-
+    setting: (name, slug) => settled([slug ? settingIn(read(`interfaces/${slug}/settings.md`), name) : undefined, settingIn(read('settings.md'), name)], name),
 
     items: (place) => rowsOf(place).map(toItem),
     item: (id) => { const row = rowById(id); return row && toItem(row); },

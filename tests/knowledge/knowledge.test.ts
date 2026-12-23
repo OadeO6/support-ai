@@ -13,35 +13,55 @@ const from = (source: string, onWordOf?: string): Change => ({ actor: { kind: 'b
 const camp = () => Object.fromEntries((readdirSync('templates/camp', { recursive: true }) as string[]).filter((f) => f.endsWith('.md')).map((f) => [f, readFileSync(`templates/camp/${f}`, 'utf8')]));
 const setup = () => { const db = openDb(':memory:', [knowledgeSchema]); return { db, k: openKnowledge(db, 'camp', people) }; };
 
-test("the camp's instructions load, and their rules and timings can be found", () => {
+test("the camp's texts load, and what holds in a place can be found and pointed to", () => {
   const { k } = setup();
   k.load(camp(), admin);
-  assert.deepEqual(k.export(), camp());
-  const ids = k.rules('support-group').map((r) => r.id);
-  for (const id of ['G1', 'G4', 'P1', 'P6', 'S1', 'S2', 'S11']) assert.ok(ids.includes(id), id);
-  assert.ok(!ids.includes('T1'));
-  assert.equal(k.rules('support-group').find((r) => r.id === 'S2')!.name, 'Ask who will handle it');
-  assert.equal(k.timing('pickup_wait', 'support-group'), '1 minute');
-  assert.equal(k.timing('nothing'), undefined);
+  const { paragraphs, rules } = k.words(['support-group']);
+  const everywhere = k.words().paragraphs;
+  assert.deepEqual(everywhere.map((p) => p.id), everywhere.map((_, i) => `§${i + 1}`));
+  assert.deepEqual(paragraphs, everywhere.filter((p) => !/lead-chat|team-group/.test(p.path)), 'a mark means the same words in every interface');
+  assert.ok(paragraphs.every((p) => !p.text.startsWith('#')), 'headings are not something to act on');
+  assert.deepEqual([...new Set(paragraphs.map((p) => p.path))], ['instructions.md', 'interfaces/support-group/instructions.md']);
+  assert.deepEqual(rules.map((r) => r.id), ['R1', 'R2', 'R3', 'R4', 'R5', 'R6']);
+  assert.match(rules.find((r) => r.path === 'interfaces/support-group/rules.md')!.text, /goes on the issue board/);
+  assert.equal(k.words(['team-group']).rules.length, 5);
+  assert.equal(k.setting('time_zone', 'support-group'), 'Africa/Lagos');
 });
 
 test('only the admin changes instructions, and older versions are kept', () => {
   const { k } = setup();
-  k.write('brief.md', 'First', admin);
-  assert.throws(() => k.write('brief.md', 'Hijacked', from('m1', 'p2')), /admin/);
-  assert.throws(() => k.write('brief.md', 'Hijacked', from('m1')), /admin/);
+  k.write('instructions.md', 'First', admin);
+  assert.throws(() => k.write('instructions.md', 'Hijacked', from('m1', 'p2')), /admin/);
+  assert.throws(() => k.write('instructions.md', 'Hijacked', from('m1')), /admin/);
   assert.throws(() => k.write('../secrets.md', 'x', admin), /isn't a place/);
-  k.write('brief.md', 'Second', admin);
-  k.write('brief.md', 'Second', admin);
-  assert.deepEqual(k.versions('brief.md').map((v) => v.content), ['Second\n', 'First\n']);
+  k.write('instructions.md', 'Second', admin);
+  k.write('instructions.md', 'Second', admin);
+  assert.deepEqual(k.versions('instructions.md').map((v) => v.content), ['Second\n', 'First\n']);
 });
 
-test("a chat's own timing beats the project's", () => {
+test('a rule keeps its number for good, and no number is ever used for another rule', () => {
   const { k } = setup();
-  k.write('timings.md', '| `pickup_wait` | 1 minute |', admin);
-  k.write('interfaces/vip/timings.md', '| `pickup_wait` | 10 seconds |', admin);
-  assert.equal(k.timing('pickup_wait', 'vip'), '10 seconds');
-  assert.equal(k.timing('pickup_wait', 'support-group'), '1 minute');
+  const rules = (path: string) => k.read(path)!.trim().split('\n\n');
+  k.write('rules.md', '# Money\nNever promise a refund.\n\n- Never ask for a PIN\n- Never share a number', admin);
+  assert.deepEqual(rules('rules.md'), ['# Money', '**R1** Never promise a refund.', '**R2** Never ask for a PIN', '**R3** Never share a number']);
+  k.write('interfaces/vip/rules.md', 'Never keep them waiting.', admin);
+  // R2 is dropped, R3 reworded, and someone made up R1 twice and R40.
+  k.write('rules.md', '**R3** Never share a phone number\n\n**R1** Never promise a refund.\n\n**R1** Be kind.\n\n**R4** Not from here.\n\n**R40** Always answer.', admin);
+  assert.deepEqual(rules('rules.md'), ['**R3** Never share a phone number', '**R1** Never promise a refund.', '**R5** Be kind.', '**R6** Not from here.', '**R7** Always answer.']);
+  assert.deepEqual(rules('interfaces/vip/rules.md'), ['**R4** Never keep them waiting.']);
+  k.write('rules.md', '**R2** Never ask for a PIN', admin);
+  assert.deepEqual(rules('rules.md'), ['**R2** Never ask for a PIN'], 'an older rule that is put back gets its own number');
+});
+
+test('settings are what code obeys: read from plain lines, the interface first, and refused when they make no sense', () => {
+  const { k } = setup();
+  assert.deepEqual([k.setting('quiet_hours'), k.setting('look_back'), k.setting('look_over')], [undefined, '10pm', 'every 30 minutes']);
+  k.write('settings.md', 'quiet hours: 10pm to 7am\n- Look back over the day: off\n\nTime zone: Africa/Lagos', admin);
+  k.write('interfaces/vip/settings.md', 'Quiet hours: none', admin);
+  assert.equal(k.read('settings.md'), 'Quiet hours: 10pm to 7am\nLook back over the day: off\nTime zone: Africa/Lagos\n');
+  assert.deepEqual([k.setting('quiet_hours', 'support-group'), k.setting('quiet_hours', 'vip'), k.setting('time_zone', 'vip'), k.setting('look_back')], ['10pm to 7am', undefined, 'Africa/Lagos', undefined]);
+  for (const bad of ['Quiet hours: at night', 'Time zone: Lagos', 'Look over open issues: often', 'Pickup wait: 1 minute', 'Be nice', 'Quiet hours:']) assert.throws(() => k.write('settings.md', bad, admin), /isn't a setting|can't be/, bad);
+  assert.throws(() => k.write('interfaces/vip/settings.md', 'Tell the team in: Team', admin), /isn't a setting of one interface/);
 });
 
 test('only the team can change how the bot works', () => {

@@ -107,14 +107,14 @@ test('a draft of the instructions is read, edited by hand, accepted or thrown aw
   const knowledge = v.app.knowledge(v.project('Camp').id);
   await v.type('/draft', enter);
   await v.until(/There is no draft\. Say what you would like to change/);
-  v.provider.setResponses([use('draft_instructions', { write: [{ path: 'brief.md', text: 'We help campers.' }], assumed: ['Plain English'] }), ...reply('Have a look with /draft.')]);
+  v.provider.setResponses([use('draft_instructions', { write: [{ path: 'instructions.md', text: 'We help campers.' }], assumed: ['Plain English'] }), ...reply('Have a look with /draft.')]);
   await v.type('/instructions be kind', enter);
   await v.until(/❯ About your instructions: be kind[\s\S]*Have a look[\s\S]*draft: \/draft/);
 
   await v.type('/draft', enter);
-  await v.until(/Everywhere: what it is — new[\s\S]*We help campers\.[\s\S]*I assumed[\s\S]*Plain English[\s\S]*→ Leave it for now/);
+  await v.until(/The whole project: instruction set — new[\s\S]*We help campers\.[\s\S]*I assumed[\s\S]*Plain English[\s\S]*→ Leave it for now/);
   await v.type(enter);
-  assert.equal(knowledge.read('brief.md'), undefined);
+  assert.equal(knowledge.read('instructions.md'), undefined);
 
   typed = (text) => text.replace('campers', 'campers and leaders');
   await v.type('/draft', enter);
@@ -123,11 +123,11 @@ test('a draft of the instructions is read, edited by hand, accepted or thrown aw
   await v.until(/We help campers and leaders\.[\s\S]*→ Leave it for now/);
   await v.type(up, enter);
   await v.until(/✔ In effect now/);
-  assert.equal(knowledge.read('brief.md'), 'We help campers and leaders.\n');
+  assert.equal(knowledge.read('instructions.md'), 'We help campers and leaders.\n');
   assert.equal(knowledge.draft(), undefined);
   assert.doesNotMatch((await v.see()).split('\n').filter(Boolean).at(-1)!, /draft/);
 
-  knowledge.saveDraft({ docs: { 'brief.md': 'Something else' } });
+  knowledge.saveDraft({ docs: { 'instructions.md': 'Something else' } });
   typed = () => 'all gone';
   await v.type('/draft', enter);
   await v.until(/Before[\s\S]*After[\s\S]*Something else[\s\S]*→ Leave it for now/);
@@ -135,16 +135,32 @@ test('a draft of the instructions is read, edited by hand, accepted or thrown aw
   await v.until(/The lines with ===== are gone, so nothing was saved/);
   await v.type('/draft', enter);
   await v.until(/nothing was saved[\s\S]*→ Leave it for now/);
-  await v.type(down, down, enter);
+  await v.type(down, down, down, enter);
   await v.until(/Throw the draft away\?[\s\S]*→ Keep it/);
   await v.type(down, enter);
   await v.until(/The draft is gone/);
   assert.equal(knowledge.draft(), undefined);
-  assert.equal(knowledge.read('brief.md'), 'We help campers and leaders.\n');
+  assert.equal(knowledge.read('instructions.md'), 'We help campers and leaders.\n');
+});
+
+test('one change can be left out of a draft', async (t) => {
+  const v = await visit(t);
+  const camp = v.project('Camp');
+  const knowledge = v.app.knowledge(camp.id);
+  const me = { actor: { kind: 'person' as const, personId: v.app.projects.people(camp.id).list()[0]!.id }, source: 'terminal' };
+  knowledge.write('instructions.md', 'We help campers.\n\nWe are kind.\n\nWe are quick.', me);
+  knowledge.saveDraft({ docs: { 'instructions.md': 'We help everyone.\n\nWe are kind.\n\nWe are slow.' } });
+  await v.type('/draft', enter);
+  await v.until(/We help everyone\.[\s\S]*→ Leave it for now[\s\S]*Leave out one change/);
+  await v.type(down, down, enter);
+  await v.until(/Which change should be left out\?[\s\S]*We help everyone\.[\s\S]*We are slow\./);
+  await v.type(down, enter);
+  await v.until(/left out\?[\s\S]*Draft|What would you like to do\?/);
+  assert.equal(knowledge.draft()!.docs['instructions.md'], 'We help everyone.\n\nWe are kind.\n\nWe are quick.\n');
 });
 
 test('a draft edited as one text comes back the same', () => {
-  const docs = { 'brief.md': 'One\n\n== not a mark ==\n', 'interfaces/a-b/rules.md': '**S1 · X**\n- **Do:** y\n', 'timings.md': '' };
+  const docs = { 'instructions.md': '# One\n\n== not a mark ==\n', 'interfaces/a-b/rules.md': '**R1** Never x.\n', 'settings.md': '' };
   assert.deepEqual(Object.fromEntries(Object.entries(fromEdit(toEdit(docs))).map(([path, text]) => [path, text.trim()])), Object.fromEntries(Object.entries(docs).map(([path, text]) => [path, text.trim()])));
 });
 

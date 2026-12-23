@@ -5,8 +5,8 @@ import { join } from 'node:path';
 export type Skill = {
   name: string;
   description: string;
-  /** 'terminal' when it is only for the admin's own terminal. */
-  where: 'terminal' | 'everywhere';
+  /** 'admin' when it is only for the interfaces where the bot is alone with the admin. */
+  where: 'admin' | 'everywhere';
   /** The instructions, and any other pages, by file name. */
   pages: Record<string, string>;
 };
@@ -19,6 +19,6 @@ export function loadSkills(folder = join(import.meta.dirname, '../../skills')): 
     const value = (key: string) => head.match(new RegExp(`^\\s*${key}:\\s*(.+)$`, 'm'))?.[1]?.trim();
     const description = value('description');
     if (value('name') !== name || !description) throw new Error(`skills/${name}/SKILL.md needs its folder's name and a description.`);
-    return { name, description, where: value('where') === 'terminal' ? 'terminal' : 'everywhere', pages: { ...pages, 'SKILL.md': body.trim() } };
+    return { name, description, where: value('where') === 'admin' ? 'admin' : 'everywhere', pages: { ...pages, 'SKILL.md': body.trim() } };
   });
 }

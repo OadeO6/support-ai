@@ -1,111 +1,104 @@
-// How a draft of the instructions is shown to the admin, and what is worth pointing out about it. No AI is involved, so what they accept is exactly what they saw.
-import type { Draft, Rule } from './api.ts';
+// How a draft is shown to the admin, and what is worth pointing out about it. No AI is involved, so what they accept is exactly what they saw.
+import type { Draft } from './api.ts';
+import { paragraphsOf, rulesOf, steps } from './texts.ts';
 
-/** Rules are written as '**S2 · Name**' and guardrails as '- **G1** Never...'. */
-export function findRules(path: string, content: string): Rule[] {
-  return [...content.matchAll(/^[>\-\s]*\*\*([A-Z]{1,3}\d+)(?:\s*·\s*([^*]+))?\*\*\s*(.*)$/gm)]
-    .map(([, id, name, rest]) => ({ id: id!, name: (name ?? rest ?? '').trim(), path }));
+/** The parts of a document that are compared with each other. Each line of the settings stands alone. */
+export const parts = (path: string, content: string): string[] => (
+  /(^|\/)settings\.md$/.test(path) ? content.split('\n').map((line) => line.trim()).filter(Boolean)
+    : /(^|\/)rules\.md$/.test(path) ? rulesOf(content).map((r) => ('heading' in r ? r.heading : `${r.number ? `**R${r.number}** ` : ''}${r.text}`))
+      : paragraphsOf(content));
+export const together = (path: string, pieces: string[]) => pieces.join(/(^|\/)settings\.md$/.test(path) ? '\n' : '\n\n');
+
+export type TextChange = { path: string; /** Counted within the document. */ index: number; /** The heading it is under. */ heading: string | null; was: string[]; now: string[] };
+export const changesIn = (path: string, before: string, after: string): TextChange[] =>
+  steps(parts(path, before), parts(path, after)).filter((s) => !s.same).map(({ was, now, heading }, index) => ({ path, index, heading, was, now }));
+
+/** The document as it would be with one of its changes left out. */
+export function without(path: string, before: string, after: string, index: number): string | undefined {
+  let n = 0; let found = false;
+  const text = steps(parts(path, before), parts(path, after)).flatMap((s) => {
+    if (s.same) return s.now;
+    if (n++ !== index) return s.now;
+    found = true;
+    return s.was;
+  });
+  return found ? together(path, text) : undefined;
 }
 
-/** Paragraphs, with each line of a table or list of guardrails on its own, so a small change shows as one. */
-const pieces = (content: string): string[] => content.replace(/\r/g, '').trim().split(/\n\s*\n/).flatMap((block) => {
-  const lines = block.split('\n');
-  return lines.every((line) => /^\s*(\||[-*] \*\*[A-Z]{1,3}\d+\*\*)/.test(line)) ? lines : [block];
-}).map((piece) => piece.trim()).filter(Boolean);
+const quoted = (pieces: string[]) => pieces.join('\n\n').split('\n').map((line) => `> ${line}`.trimEnd()).join('\n');
+const KIND: Record<string, string> = { instructions: 'instruction set', rules: 'rule set', settings: 'settings' };
 
-/** What was taken out and put in, in order. Kept pieces are left out, but separate one change from the next. */
-export function changes(before: string, after: string): { was: string[]; now: string[] }[] {
-  const a = pieces(before); const b = pieces(after);
-  const same = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) same[i]![j] = a[i] === b[j] ? same[i + 1]![j + 1]! + 1 : Math.max(same[i + 1]![j]!, same[i]![j + 1]!);
-  const found: { was: string[]; now: string[] }[] = [];
-  let open: { was: string[]; now: string[] } | undefined;
-  const change = () => { if (!open) { open = { was: [], now: [] }; found.push(open); } return open; };
-  for (let i = 0, j = 0; i < a.length || j < b.length;) {
-    if (i < a.length && j < b.length && a[i] === b[j]) { open = undefined; i++; j++; }
-    else if (j >= b.length || (i < a.length && same[i + 1]![j]! >= same[i]![j + 1]!)) change().was.push(a[i++]!);
-    else change().now.push(b[j++]!);
-  }
-  return found;
-}
-
-const cells = (row: string) => row.split('|').slice(1, -1).map((cell) => cell.trim().replaceAll('`', ''));
-const readable = (piece: string) => (piece.startsWith('|') ? cells(piece).join(': ') : piece);
-const quoted = (parts: string[]) => parts.filter((p) => !/^\|[\s|:-]+\|$/.test(p)).map(readable).join('\n\n').split('\n').map((line) => `> ${line}`.trimEnd()).join('\n');
-const NAMES: Record<string, string> = { brief: 'what it is', rules: 'rules', guardrails: 'what must never happen', timings: 'timings', examples: 'examples' };
-
-/** What holds everywhere comes first. */
+/** What holds everywhere comes first, then the instruction set before its rules. */
 const inOrder = (a: string, b: string) => Number(a.includes('/')) - Number(b.includes('/')) || a.localeCompare(b);
 
 /** What people call a document, instead of its path. */
-export function docTitle(path: string, chatName: (slug: string) => string | undefined): string {
+export function docTitle(path: string, nameOf: (slug: string) => string | undefined): string {
   const [first, second = '', third = ''] = path.replace(/\.md$/, '').split('/');
-  if (first === 'interfaces') return `${chatName(second) ?? `${second[0]!.toUpperCase()}${second.slice(1).replaceAll('-', ' ')} (not added yet)`}: ${NAMES[third] ?? third}`;
-  if (first === 'playbooks') return `How to handle: ${second.replace(/[_-]/g, ' ')}${third && third !== 'SKILL' ? `, ${third}` : ''}`;
-  if (first === 'reference') return `Reference: ${second.replace(/[_-]/g, ' ')}`;
-  return `Everywhere: ${NAMES[first!] ?? first}`;
+  if (first === 'interfaces') return `${nameOf(second) ?? `${second[0]!.toUpperCase()}${second.slice(1).replaceAll('-', ' ')} (not added yet)`}: ${KIND[third] ?? third}`;
+  if (first === 'playbooks') return `Skill: ${second.replace(/[_-]/g, ' ')}${third && third !== 'SKILL' ? `, ${third}` : ''}`;
+  if (first === 'reference') return `To look things up: ${second.replace(/[_-]/g, ' ')}`;
+  return `The whole project: ${KIND[first!] ?? first}`;
 }
 
-const compared = (before: string, after: string) => changes(before, after).map(({ was, now }) => [was.length ? `**Before**\n\n${quoted(was)}` : '', now.length ? `**${was.length ? 'After' : 'Added'}**\n\n${quoted(now)}` : '**Taken out**'].filter(Boolean).join('\n\n')).join('\n\n');
+const compared = (path: string, before: string, after: string) => {
+  let last: string | null = null;
+  return changesIn(path, before, after).map(({ was, now, heading }) => {
+    const under = heading && heading !== last && !now.includes(heading) ? `*Under "${heading.replace(/^#+ /, '')}"*\n\n` : '';
+    last = heading;
+    return under + [was.length ? `**Before**\n\n${quoted(was)}` : '', now.length ? `**${was.length ? 'After' : 'Added'}**\n\n${quoted(now)}` : '**Taken out**'].filter(Boolean).join('\n\n');
+  }).join('\n\n');
+};
 
 /** For someone who has seen an earlier draft: only what is different since. */
-export function sinceSeen(draft: Pick<Draft, 'docs' | 'assumed'>, seen: NonNullable<Draft['seen']>, read: (path: string) => string | undefined, chatName: (slug: string) => string | undefined): string {
-  const parts = [...new Set([...Object.keys(draft.docs), ...Object.keys(seen.docs)])].sort(inOrder).flatMap((path) => {
+export function sinceSeen(draft: Pick<Draft, 'docs' | 'assumed'>, seen: NonNullable<Draft['seen']>, read: (path: string) => string | undefined, nameOf: (slug: string) => string | undefined): string {
+  const found = [...new Set([...Object.keys(draft.docs), ...Object.keys(seen.docs)])].sort(inOrder).flatMap((path) => {
     const now = draft.docs[path]; const then = seen.docs[path];
     if (now === then) return [];
-    if (now === undefined) return [`## ${docTitle(path, chatName)} — left as it is now`];
-    if (then === undefined || !now || !then) return [draftText({ docs: { [path]: now }, assumed: [] }, read, chatName)];
-    return [`## ${docTitle(path, chatName)}\n\n${compared(then, now)}`];
+    if (now === undefined) return [`## ${docTitle(path, nameOf)} — left as it is now`];
+    if (then === undefined || !now || !then) return [draftText({ docs: { [path]: now }, assumed: [] }, read, nameOf)];
+    return [`## ${docTitle(path, nameOf)}\n\n${compared(path, then, now)}`];
   });
   const more = draft.assumed.filter((a) => !seen.assumed.includes(a));
   const less = seen.assumed.filter((a) => !draft.assumed.includes(a));
-  if (more.length > 0) parts.push(`## I also assumed\n\n${more.map((a) => `- ${a}`).join('\n')}`);
-  if (less.length > 0) parts.push(`## No longer assumed\n\n${less.map((a) => `- ${a}`).join('\n')}`);
-  return parts.join('\n\n');
+  if (more.length > 0) found.push(`## I also assumed\n\n${more.map((a) => `- ${a}`).join('\n')}`);
+  if (less.length > 0) found.push(`## No longer assumed\n\n${less.map((a) => `- ${a}`).join('\n')}`);
+  return found.join('\n\n');
 }
 
 /** Everything that would change, in full. */
-export function draftText(draft: Pick<Draft, 'docs' | 'assumed'>, read: (path: string) => string | undefined, chatName: (slug: string) => string | undefined): string {
-  const parts = Object.entries(draft.docs).sort(([a], [b]) => inOrder(a, b)).map(([path, content]) => {
+export function draftText(draft: Pick<Draft, 'docs' | 'assumed'>, read: (path: string) => string | undefined, nameOf: (slug: string) => string | undefined): string {
+  const found = Object.entries(draft.docs).sort(([a], [b]) => inOrder(a, b)).map(([path, content]) => {
     const now = read(path);
-    const title = docTitle(path, chatName);
-    if (!content) return `## ${title} — removed\n\n${quoted([now ?? ''])}`;
-    if (!now) return `## ${title} — new\n\n${content.trim()}`;
-    return `## ${title} — changed\n\n${compared(now, content)}`;
+    const title = docTitle(path, nameOf);
+    if (!content) return `## ${title} — removed\n\n${quoted([now?.trim() ?? ''])}`;
+    if (!now) return `## ${title} — new\n\n${content.trim().replace(/^#/gm, '##')}`;
+    return `## ${title} — changed\n\n${compared(path, now, content)}`;
   });
-  if (draft.assumed.length > 0) parts.push(`## I assumed\n\n${draft.assumed.map((a) => `- ${a}`).join('\n')}`);
-  return parts.join('\n\n');
+  if (draft.assumed.length > 0) found.push(`## I assumed\n\n${draft.assumed.map((a) => `- ${a}`).join('\n')}`);
+  return found.join('\n\n');
 }
 
-/** Chats that are written about but don't exist yet. What is written applies once they are added under that name. */
-export const notAdded = (paths: string[], chats: string[]) => [...new Set(paths.flatMap((path) => path.match(/^interfaces\/([^/]+)\//)?.[1] ?? []))].filter((chat) => !chats.includes(chat));
+/** Interfaces that are written about but don't exist yet. What is written applies once they are added under that name. */
+export const notAdded = (paths: string[], slugs: string[]) => [...new Set(paths.flatMap((path) => path.match(/^interfaces\/([^/]+)\//)?.[1] ?? []))].filter((slug) => !slugs.includes(slug));
 
 const MOST_RULES = 20;
+const LONG_RULE = 60;
+const LONG_TEXT = 1_800;
+const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
 /** Things to look at again. Advice only: a person may accept a draft that has some. */
-export function advice(paths: string[], read: (path: string) => string | undefined, chats: string[]): string[] {
+export function advice(paths: string[], read: (path: string) => string | undefined): string[] {
   const found: string[] = [];
-  const timing = (name: string, chat?: string) => [chat && read(`interfaces/${chat}/timings.md`), read('timings.md')].some((table) => table?.split('\n').some((row) => cells(row)[0] === name));
-  const everywhere = ['guardrails.md', 'rules.md'].flatMap((path) => findRules(path, read(path) ?? ''));
+  const rulesAt = (path: string) => rulesOf(read(path) ?? '').flatMap((r) => ('text' in r ? [r.text] : []));
   for (const path of paths.filter((p) => read(p))) {
     const content = read(path)!;
-    const chat = path.match(/^interfaces\/([^/]+)\//)?.[1];
-    if (/(^|\W)@?[pc]\d+\b/.test(content.replace(/\*\*[^*]+\*\*/g, ''))) found.push(`${path}: it names someone by their ID. Write their name instead.`);
-    if (path.endsWith('timings.md') && !content.includes('|')) found.push(`${path}: timings must be a table with a name and a value, or they can't be found.`);
-    if (!/(^|\/)(rules|guardrails)\.md$/.test(path)) continue;
-    const rules = findRules(path, content);
-    if (rules.length === 0) found.push(`${path}: no rule could be recognised. Start each with a line such as "**P1 · Name**".`);
-    const others = [...everywhere.filter((r) => r.path !== path), ...(chat ? [] : chats.flatMap((c) => findRules(`interfaces/${c}/rules.md`, read(`interfaces/${c}/rules.md`) ?? '')))];
-    for (const [i, rule] of rules.entries()) if (rules.findIndex((r) => r.id === rule.id) < i || others.some((r) => r.id === rule.id)) found.push(`${path}: ${rule.id} is used twice, so nobody can tell which one is meant.`);
-    if (path.endsWith('guardrails.md')) continue;
-    for (const piece of pieces(content)) {
-      const [rule] = findRules(path, piece);
-      if (!rule) continue;
-      const missing = ['When', 'Do', 'Strength'].filter((part) => !piece.includes(`**${part}:**`));
-      if (missing.length) found.push(`${path}: ${rule.id} doesn't say ${missing.map((m) => `"${m}"`).join(' or ')}.`);
-      for (const [, name] of piece.matchAll(/`([a-z][a-z0-9_]+)`/g)) if (name!.includes('_') && !timing(name!, chat)) found.push(`${path}: ${rule.id} uses \`${name}\`, which isn't in the timings.`);
-    }
-    const together = rules.length + (chat ? everywhere.filter((r) => r.path === 'rules.md').length : 0);
-    if (together > MOST_RULES) found.push(`${path}: ${together} rules apply together. Above ${MOST_RULES}, each is followed less well. Merge or drop some.`);
+    const slug = path.match(/^interfaces\/([^/]+)\//)?.[1];
+    if (/(^|[^\w*])@?[pc]\d+\b/.test(content)) found.push(`${path}: it names someone by their ID. Write their name instead.`);
+    if (/§\d/.test(content)) found.push(`${path}: it points to a paragraph by its number, which people never see. Use its words.`);
+    if (/(^|\/)instructions\.md$/.test(path) && words(content) > LONG_TEXT) found.push(`${path}: ${words(content)} words. Everything in it is read each time, so take out what changes nothing, and put lists to look things up in under reference/.`);
+    if (!/(^|\/)rules\.md$/.test(path)) continue;
+    for (const rule of rulesAt(path)) if (words(rule) > LONG_RULE) found.push(`${path}: "${rule.slice(0, 50)}…" is long for a rule. What needs explaining belongs in the instruction set, and the rule can be its core.`);
+    const count = rulesAt(path).length + (slug ? rulesAt('rules.md').length : 0);
+    if (count > MOST_RULES) found.push(`${path}: ${count} rules apply together. Above ${MOST_RULES}, they are followed less well. Keep what must always or never happen, and move the rest into the instruction set.`);
   }
   return [...new Set(found)];
 }

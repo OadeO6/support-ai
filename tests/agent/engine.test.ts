@@ -9,12 +9,12 @@ import { ada, bola, fakeChat, lead, tunde } from '../helpers.ts';
 import { makePdf } from '../media/pdf.ts';
 import { done, everything, fail, lastResult, newest, setup, use } from './setup.ts';
 
-const report = (source = 'm1') => use('create_issue', { source, because: 'S1', title: 'Paid, no camp ID', type: 'missing_camp_id' });
-const waitForPickup = (issue = 1) => use('wake_me', { after: 'pickup_wait', reason: `See if anyone has picked up #${issue}. If not, ask the lead.`, because: 'S2', issue, skip_if: 'assigned' });
+const report = (source = 'm1') => use('create_issue', { source, because: 'R6', title: 'Paid, no camp ID', type: 'missing_camp_id' });
+const waitForPickup = (issue = 1) => use('wake_me', { after: '1 minute', reason: `See if anyone has picked up #${issue}. If not, ask the lead.`, because: '§14', issue, skip_if: 'assigned' });
 
 test('a clear issue is recorded quietly, and the lead is tagged if nobody takes it within a minute', async () => {
   const t = await setup();
-  t.script(report(), waitForPickup(), done('Recorded #1 (S1).'));
+  t.script(report(), waitForPickup(), done('Recorded #1 (R6).'));
   await t.chat.say('g-support', ada, 'I paid since Friday but no camp ID');
   await t.settle();
   assert.equal(t.board.get(1)!.title, 'Paid, no camp ID');
@@ -25,13 +25,13 @@ test('a clear issue is recorded quietly, and the lead is tagged if nobody takes 
   assert.deepEqual(t.inSupport(), []);
 
   let seen = '';
-  t.script((context) => { seen = newest(context); return use('send_message', { text: `@${t.p.lead} who should handle #1?`, because: 'S2', reply_to: 'm1', about: [1], purpose: 'ask_who_handles' }); }, done('Asked the lead.'));
+  t.script((context) => { seen = newest(context); return use('send_message', { text: `@${t.p.lead} who should handle #1?`, because: '§14', reply_to: 'm1', about: [1], purpose: 'ask_who_handles' }); }, done('Asked the lead.'));
   await t.pass(31_000);
   assert.match(seen, /Your wake-up about #1 is due/);
   assert.deepEqual(t.inSupport(), [`@${lead.address} who should handle #1?`]);
   assert.equal(t.chat.sent[0]!.message.replyTo, 'x1');
   const said = t.board.log(1).filter((e) => e.action === 'said');
-  assert.equal((said[0]!.after as any).because, 'S2');
+  assert.equal((said[0]!.after as any).because, '§14');
   await t.app.close();
 });
 
@@ -40,7 +40,7 @@ test('if someone takes it in time, the wake-up passes without using the AI', asy
   t.script(report(), waitForPickup(), done());
   await t.chat.say('g-support', ada, 'I paid since Friday but no camp ID');
   await t.settle();
-  t.script(use('update_issue', { issue: 1, source: 'm2', because: 'S9', assignee: t.p.tunde }), use('react', { message: 'm2', emoji: '👍', because: 'S9' }), done());
+  t.script(use('update_issue', { issue: 1, source: 'm2', because: '§16', assignee: t.p.tunde }), use('react', { message: 'm2', emoji: '👍', because: '§16' }), done());
   await t.chat.say('g-support', tunde, "I'll take this one");
   await t.settle();
   assert.equal(t.board.get(1)!.assignee, t.p.tunde);
@@ -84,7 +84,7 @@ test('what the lead teaches in one chat is used in the other straight away', asy
   await t.chat.say('g-team', lead, 'for missing camp IDs always ask for the payment reference');
   await t.settle();
   let seen = '';
-  t.script((c) => { seen = everything(c); return use('create_issue', { source: 'm3', because: 'S1', title: 'No camp ID', type: 'missing_camp_id', memory: [{ kind: 'need', key: 'payment_ref', text: 'payment reference' }] }); },
+  t.script((c) => { seen = everything(c); return use('create_issue', { source: 'm3', because: 'R6', title: 'No camp ID', type: 'missing_camp_id', memory: [{ kind: 'need', key: 'payment_ref', text: 'payment reference' }] }); },
     use('send_message', { text: '@c2 please send your payment reference.', because: 'k2', reply_to: 'm3', about: [1], purpose: 'ask_details' }), done());
   await t.chat.say('g-support', bola, 'no camp ID o');
   await t.settle();
@@ -97,8 +97,8 @@ test('what the lead teaches in one chat is used in the other straight away', asy
 
 test('issue memory follows the person: details close the need, and how often it asked is counted by code', async () => {
   const t = await setup();
-  t.script(use('create_issue', { source: 'm1', because: 'S1', title: 'No camp ID', type: 'missing_camp_id', memory: [{ kind: 'need', key: 'payment_ref', text: 'payment reference' }] }),
-    use('send_message', { text: 'Please send your payment reference.', because: 'P2', reply_to: 'm1', about: [1], purpose: 'ask_details' }), done());
+  t.script(use('create_issue', { source: 'm1', because: 'R6', title: 'No camp ID', type: 'missing_camp_id', memory: [{ kind: 'need', key: 'payment_ref', text: 'payment reference' }] }),
+    use('send_message', { text: 'Please send your payment reference.', because: '§5', reply_to: 'm1', about: [1], purpose: 'ask_details' }), done());
   await t.chat.say('g-support', ada, 'no camp ID');
   await t.settle();
   let seen = '';
@@ -111,19 +111,19 @@ test('issue memory follows the person: details close the need, and how often it 
   await t.app.close();
 });
 
-test('an action must name a real rule, and IDs never reach people', async () => {
+test('an action must name real words, and IDs never reach people', async () => {
   const t = await setup();
   const refusals: string[] = [];
   t.script(
     use('create_issue', { source: 'm1', because: 'S99', title: 'x', type: 'y' }),
-    (c) => { refusals.push(lastResult(c)); return use('create_issue', { source: 'm77', because: 'S1', title: 'x', type: 'y' }); },
+    (c) => { refusals.push(lastResult(c)); return use('create_issue', { source: 'm77', because: 'R6', title: 'x', type: 'y' }); },
     (c) => { refusals.push(lastResult(c)); return use('send_message', { text: 'See m1 about c1', because: 'judgement', purpose: 'inform' }); },
     (c) => { refusals.push(lastResult(c)); return use('send_message', { chat: 'family', text: 'hi', because: 'judgement', purpose: 'inform' }); },
     (c) => { refusals.push(lastResult(c)); return done(); },
   );
   await t.chat.say('g-support', ada, 'hello');
   await t.settle();
-  [/isn't one of the rules/, /isn't a message/, /means nothing to people/, /no registered chat/].forEach((pattern, i) => assert.match(refusals[i]!, pattern));
+  [/isn't a paragraph, rule/, /isn't a message/, /means nothing to people/, /no registered chat/].forEach((pattern, i) => assert.match(refusals[i]!, pattern));
   assert.equal(t.board.list().length, 0);
   assert.equal(t.chat.sent.length, 0);
   await t.app.close();
@@ -136,8 +136,8 @@ test("a member's reaction counts as their word, and only theirs", async () => {
   await t.settle();
   let refused = '';
   t.script(
-    use('update_issue', { issue: 1, source: `m1/${t.p.lead}`, because: 'S9', assignee: t.p.tunde }),
-    (c) => { refused = lastResult(c); return use('update_issue', { issue: 1, source: `m1/${t.p.tunde}`, because: 'S9', assignee: t.p.tunde }); }, done());
+    use('update_issue', { issue: 1, source: `m1/${t.p.lead}`, because: '§16', assignee: t.p.tunde }),
+    (c) => { refused = lastResult(c); return use('update_issue', { issue: 1, source: `m1/${t.p.tunde}`, because: '§16', assignee: t.p.tunde }); }, done());
   await t.chat.emit({ type: 'reaction', chat: 'g-support', from: tunde, to: message, emoji: '✋', at: new Date().toISOString() });
   await t.settle();
   assert.match(refused, /has no reaction/);

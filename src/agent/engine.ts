@@ -2,7 +2,7 @@ import type { Api, AssistantMessage, ImageContent, Message as AiMessage, Model, 
 import { failureKind, type Accounts } from '../accounts/index.ts';
 import type { Board, BoardEvent, Issue } from '../board/index.ts';
 import type { ChatEvent, Interface, Interfaces, Message } from '../interfaces/index.ts';
-import type { Knowledge } from '../knowledge/index.ts';
+import type { Knowledge, Words } from '../knowledge/index.ts';
 import type { Media } from '../media/index.ts';
 import type { Projects } from '../projects/index.ts';
 import type { Skill } from '../skills/index.ts';
@@ -12,8 +12,8 @@ import { lookBackOnIssue, lookBackOnDay, type LookBackParts } from './look-back.
 import { think } from './loop.ts';
 import { systemPrompt } from './prompt.ts';
 import type { Session, Store } from './store.ts';
-import { buildTools, chatWith, confirmers, issueText, type RunContext } from './tools.ts';
-import { droppedLine, issueLine, itemLine, messageLine, pdfText, plain, playbookText, who, type Looks } from './view.ts';
+import { buildTools, chatWith, confirmers, issueText, personIn, teamPlace, type RunContext } from './tools.ts';
+import { droppedLine, issueLine, itemLine, messageLine, pdfText, plain, playbookText, restingOn, who, type Looks } from './view.ts';
 
 /** Something other than a new message that the bot should look at. */
 type Trigger = { source: string; line: string; issues: number[]; messages: string[]; wakeUp?: WakeUp };
@@ -152,13 +152,13 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
 
   const heartbeat = (project: string, now: Date) => {
     const knowledge = parts.knowledge(project);
-    const every = duration(knowledge.timing('heartbeat') ?? '');
+    const every = duration(knowledge.setting('look_over') ?? '');
     if (every === undefined) return;
     const last = heartbeats.get(project);
     if (last === undefined) { heartbeats.set(project, now.getTime()); return; }
     if (now.getTime() - last < every) return;
     heartbeats.set(project, now.getTime());
-    if (afterQuietHours(now, knowledge.timing('quiet_hours'), validTimeZone(knowledge.timing('time_zone'))) !== now) return;
+    if (afterQuietHours(now, knowledge.setting('quiet_hours'), validTimeZone(knowledge.setting('time_zone'))) !== now) return;
     const waiting = new Set(wakeups.pending(project).map((w) => w.issue));
     const forgotten = parts.board(project).list({ status: ['new', 'in_progress'] }).filter((issue) =>
       !waiting.has(issue.number) && now.getTime() - Date.parse(issue.updatedAt) >= every
@@ -199,8 +199,8 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   /** Once a night, if anything happened since the last time. */
   const planNight = (project: string, now: Date) => {
     const knowledge = parts.knowledge(project);
-    const from = minuteOfDay(knowledge.timing('look_back') ?? '');
-    const timeZone = validTimeZone(knowledge.timing('time_zone'));
+    const from = minuteOfDay(knowledge.setting('look_back') ?? '');
+    const timeZone = validTimeZone(knowledge.setting('time_zone'));
     if (from === undefined || localMinute(now, timeZone) < from) return;
     const last = store.lookBack.lastDone(project, 'night');
     if (last && localDate(new Date(last), timeZone) === localDate(now, timeZone)) return;
@@ -226,13 +226,13 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       if (material) {
         const context: RunContext = {
           project: id, chat: material.chat, interfaces, board: input.board, knowledge: input.knowledge, people: input.people, wakeups, clock, media: parts.media,
-          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, skills: [], records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
+          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, words: material.words, skills: [], records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
         };
         const thought = await think({
           accounts, candidates, thinking, maxSteps: maxSteps * 2, sessionId: `${id}-look-back`, system: material.system, history: [], tools: buildTools(context),
           prompt: { role: 'user', content: material.prompt, timestamp: Date.now() }, stopped: () => stopped,
         });
-        store.addRun({ project: id, interfaceId: 'look-back', startedAt: now.toISOString(), endedAt: clock.now().toISOString(), saw: material.prompt, ...record(thought) });
+        store.addRun({ project: id, interfaceId: 'look-back', startedAt: now.toISOString(), endedAt: clock.now().toISOString(), saw: material.prompt, ...record(thought, material.words) });
         await tellTeam(id, context);
         // It stays due, and is tried again when an account works.
         if (!thought.finished) return;
@@ -248,7 +248,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   const tellTeam = async (project: string, context: RunContext) => {
     const knowledge = parts.knowledge(project);
     const chats = interfaces.list(project).filter(interfaces.live);
-    const chat = chats.find((c) => c.slug === knowledge.timing('tell_learning')) ?? chats.find((c) => c.id === projects.get(project)?.alertsTo) ?? chats.find((c) => c.builtIn);
+    const chat = teamPlace(chats, knowledge) ?? chats.find((c) => c.id === projects.get(project)?.alertsTo) ?? chats.find((c) => c.builtIn);
     const { toConfirm, toAdmin } = context;
     const people = projects.people(project);
     // In a private chat, the bot has just told that person itself.
@@ -276,20 +276,27 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
         store.learned.add(project, message.id, item);
       } catch (error) { console.error('could not ask for a yes', error); }
     }
-    for (const problem of toAdmin) await alert(project, `About your instructions: ${problem}`);
+    // In their own chat if they have one, so it isn't argued out in front of others.
+    const [admin] = people.list().filter((p) => p.admin);
+    for (const problem of toAdmin) await alert(project, `About your instructions: ${problem}`, admin && chatWith(admin, chats));
   };
   const looks = (project: string, slug?: string): Looks => ({
-    timeZone: validTimeZone(parts.knowledge(project).timing('time_zone', slug)), contact: (c) => interfaces.contact(project, c),
+    timeZone: validTimeZone(parts.knowledge(project).setting('time_zone', slug)), contact: (c) => interfaces.contact(project, c),
     issuesOf: store.links(project).of, learnedIn: (message) => store.learned.in(project, message),
   });
-  const record = ({ model, steps, note, error, tokensIn, tokensOut, cost }: Awaited<ReturnType<typeof think>>) => ({ model, steps, note, error, tokensIn, tokensOut, cost });
+  /** The admin's words are kept with what rested on them, because the text can change later. */
+  const record = ({ model, steps, note, error, tokensIn, tokensOut, cost }: Awaited<ReturnType<typeof think>>, words: Words) => ({
+    model, error, tokensIn, tokensOut, cost,
+    steps: steps.map((s) => { const resting = restingOn((s.args as { because?: unknown } | null)?.because, words); return resting.length ? { ...s, words: resting } : s; }),
+    note: note.replace(/§\d+/g, (id) => { const found = words.paragraphs.find((p) => p.id === id); return found ? `${id} "${plain(found.text, 120)}"` : id; }),
+  });
 
   // ---- One run
 
-  const alert = async (project: string, message: string) => {
+  const alert = async (project: string, message: string, first?: Interface) => {
     const chats = interfaces.list(project).filter(interfaces.live);
     // The admin's terminal is the last resort, so nothing is lost if the chosen chat is gone or its app is disconnected.
-    for (const chat of [chats.find((c) => c.id === projects.get(project)?.alertsTo), chats.find((c) => c.builtIn)]) {
+    for (const chat of [first, chats.find((c) => c.id === projects.get(project)?.alertsTo), chats.find((c) => c.builtIn)]) {
       if (!chat) continue;
       try { await interfaces.send(project, chat.id, { text: message }); return; } catch (error) { console.error(`[${project}] alert not delivered to ${chat.slug}: ${message}`, error); }
     }
@@ -322,13 +329,15 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const files = await collectFiles(id, news);
     const candidates = accounts.candidates({ images: files.images.length > 0 });
     const startedAt = clock.now().toISOString();
-    const skills = parts.skills.filter((s) => s.where === 'everywhere' || chat.builtIn);
+    const withAdmin = personIn(chat, people)?.admin === true;
+    const skills = parts.skills.filter((s) => s.where === 'everywhere' || withAdmin);
+    const words = knowledge.words([chat.slug]);
 
     let model: Model<Api> | undefined = candidates[0];
     const context: RunContext = {
       project: id, chat, interfaces, board, knowledge, people, wakeups, clock, media: parts.media, links, look,
       events: new Set(triggers.map((t) => t.source).filter((source) => !source.startsWith('m'))),
-      seesImages: () => model?.input.includes('image') === true, lookingBack: false, skills, records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
+      seesImages: () => model?.input.includes('image') === true, lookingBack: false, words, skills, records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
     };
     const saw = situation({ chat, news, triggers, board, knowledge, context, look, files: files.texts });
     const prompt: UserMessage = { role: 'user', content: [
@@ -338,10 +347,10 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     ], timestamp: Date.now() };
     const thought = await think({
       accounts, candidates, thinking, maxSteps, sessionId: `${id}-${chat.id}`, history: withSummary(session), prompt, tools: buildTools(context),
-      system: systemPrompt({ project, chat, chats: interfaces.list(id).map((c) => ({ ...c, silent: !interfaces.live(c) })), people, knowledge, skills }), onModel: (m) => { model = m; }, stopped: () => stopped,
+      system: systemPrompt({ project, chat, chats: interfaces.list(id).map((c) => ({ ...c, silent: !interfaces.live(c) })), people, knowledge, words, skills }), onModel: (m) => { model = m; }, stopped: () => stopped,
     });
     const endedAt = clock.now().toISOString();
-    if (thought.finished || candidates.length > 0) store.addRun({ project: id, interfaceId: chat.id, startedAt, endedAt, saw: saw.now + saw.news, ...record(thought) });
+    if (thought.finished || candidates.length > 0) store.addRun({ project: id, interfaceId: chat.id, startedAt, endedAt, saw: saw.now + saw.news, ...record(thought, words) });
     // Anything learned before a failure is already saved, so the team hears about it either way.
     await tellTeam(id, context);
 
@@ -375,6 +384,8 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       'You are working on the instructions with the admin, using the skill "write-instructions". If you can\'t see that skill above, read it again before going on. None of this is in effect.',
       `Written so far: ${paths.join(', ') || 'nothing'}.${paths.length ? ` ${draft.shownIn ? `They were shown exactly this in ${draft.shownIn}.` : 'They have not seen it as it is now.'}` : ''}`,
       ...(draft.assumed.length ? ['Assumed:', ...draft.assumed.map((a) => `- ${a}`)] : []),
+      ...draft.clashes.map((c) => `In ${c.path}, the admin rewrote a paragraph by hand that your draft changes too. Theirs stays: ${plain(c.hand.join(' ') || '(taken out)', 400)}. Yours was: ${plain(c.draft.join(' ') || '(taken out)', 400)}. If yours still matters, ask them.`),
+      ...draft.leftOut.map((c) => `The admin took this change out of the draft, so don't put it back unless they ask: in ${c.path}, ${plain(c.was.join(' ') || 'nothing', 300)} → ${plain(c.now.join(' ') || 'nothing', 300)}. If another change depended on it, say so.`),
       ...(draft.notes ? ['Your notes:', draft.notes] : []),
     ];
   };
@@ -418,7 +429,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
         + block('playbooks', books.map((b) => `${b.name}: ${plain(b.when, 200)}${types.includes(b.name) ? ' (shown below)' : ''}`))
         + block('playbooks_in_use', types.map((type) => playbookText(type, knowledge, timeZone)))
         + block('waiting_for_a_yes', proposed.map((i) => `${i.place} ${itemLine(i, timeZone)}. Not in effect.`))
-        + block('instructions_draft', chat.builtIn ? draftState(knowledge) : [])
+        + block('instructions_draft', personIn(chat, people)?.admin ? draftState(knowledge) : [])
         + block('issues_in_focus', shown.map((n) => issueText(context, n)))
         + block('other_open_issues', [...others.slice(0, 40).map((i) => issueLine(i, people)), ...(others.length > 40 ? [`…and ${others.length - 40} more. Use search.`] : [])])
         + block('your_wake_ups', pending.map((w) => `${w.id} due ${shortTime(w.due, look.timeZone)}${w.issue ? ` about #${w.issue}` : ''}: ${plain(w.reason, 200)}`))
@@ -510,7 +521,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
         const quiet = session.updatedAt && clock.now().getTime() - Date.parse(session.updatedAt) > quietMs;
         if (!quiet || s.running || tokens(session.transcript) <= keepRecent * 1.5) continue;
         s.running = true;
-        try { await compact(chat, validTimeZone(parts.knowledge(project.id).timing('time_zone'))); } catch (error) { console.error('compaction failed', error); }
+        try { await compact(chat, validTimeZone(parts.knowledge(project.id).setting('time_zone'))); } catch (error) { console.error('compaction failed', error); }
         s.running = false;
         if (s.again || s.triggers.length) schedule(chat);
       }

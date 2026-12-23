@@ -31,7 +31,7 @@ A few values that code itself obeys. All have defaults, so nobody has to fill th
 
 | Setting | Default |
 |---|---|
-| **Time zone** | The admin's own |
+| **Time zone** | UTC, until one is set |
 | **Quiet hours**, for the project and for one interface if it differs | None |
 | **Where the bot tells the team what it learned** | The admin's own interface |
 | **Who may agree to something risky it learned** | The admin |

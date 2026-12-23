@@ -1,23 +1,35 @@
 import type { Change } from '../shared/change.ts';
 
-// ---- Instruction set: what people wrote. Paths follow docs/product/instructions/README.md.
+// ---- Instructions: what the admin wrote. Paths follow docs/product/instructions/README.md.
+import type { TextChange } from './draft.ts';
+import type { Clash, Setting } from './texts.ts';
 
 export type Doc = { path: string; content: string; version: number; at: string; by: string };
-export type Rule = { id: string; name: string; path: string };
+/** Part of an instruction set. The number is only for the AI to point to, and changes when paragraphs are added. People never see it. */
+export type Paragraph = { id: string; path: string; text: string };
+export type Rule = { id: string; text: string; path: string };
+/** The admin's own words that hold in a place. */
+export type Words = { paragraphs: Paragraph[]; rules: Rule[] };
 
-/** Instructions being worked out with the admin. One for each project, and never in effect until they accept it. */
+/** Changes to the instructions that are being worked out with the admin. Nothing in it is in effect. */
 export type Draft = {
   /** Only what would change, by path. Empty text would remove that document. */
   docs: Record<string, string>;
-  /** What the bot decided without being told. */
+  /** What was decided without being told, for the admin to check. */
   assumed: string[];
-  /** The bot's own notes on what the admin wants and what is still open, so it can carry on another day. */
+  /** The bot's own: what the admin wants, what is settled and what is still open. */
   notes: string;
+  /** Where the admin changed a paragraph by hand that the draft changes too. Their words stay, and the draft's are kept here. */
+  clashes: ({ path: string } & Clash)[];
+  /** Changes the admin took out, so they aren't proposed again. */
+  leftOut: { path: string; was: string[]; now: string[] }[];
   at: string;
-  /** The message that showed the admin exactly this. Null if the draft, or what it would replace, has changed since. */
+  /** The message that showed the admin exactly this draft. Null when they haven't seen it as it is now. */
   shownIn: string | null;
-  /** What they were last shown, if what it would replace is still the same. Null if they have seen nothing yet. */
+  /** What they were shown last, if the instructions haven't changed since. */
   seen: { docs: Record<string, string>; assumed: string[] } | null;
+  /** Stands for exactly this draft and what it would replace. */
+  stamp: string;
 };
 
 // ---- Memory: what the bot keeps for itself. The same format at every level. See docs/architecture/memory.md.
@@ -71,7 +83,7 @@ export type Playbook = { name: string; when: string; /** The admin wrote one, th
 export interface Knowledge {
   read(path: string): string | undefined;
   docs(): Doc[];
-  /** Admin only. Older versions are kept. */
+  /** Admin only. Older versions are kept, new rules get their numbers, and a draft of the same text is fitted onto it. */
   write(path: string, content: string, change: Change): Doc;
   versions(path: string): Doc[];
   /** Admin only. Adds every file of a template, keyed by path. */
@@ -82,15 +94,19 @@ export interface Knowledge {
   /** Adds to the draft, or starts one. A document given as null goes back to how it is now. Nothing takes effect. */
   saveDraft(part: { docs?: Record<string, string | null>; assumed?: string[]; notes?: string }): Draft;
   draftShown(message: string): void;
-  /** Admin only. When the word comes from a message, it must be later than the one that showed exactly this draft. */
-  acceptDraft(change: Change): string[];
+  /** Admin only. When the word comes from a message, it must be later than the one that showed exactly this draft. From a page, `stamp` says which draft it showed. */
+  acceptDraft(change: Change, stamp?: string): string[];
+  /** Each change on its own, in the order it is shown. */
+  draftChanges(): TextChange[];
+  /** Admin only. Takes one change out of the draft. `stamp` says which draft it was picked from. */
+  leaveOut(path: string, index: number, change: Change, stamp: string): void;
   /** Admin only. */
   dropDraft(change: Change): void;
 
-  /** Rules and guardrails that apply in one chat. */
-  rules(chat?: string): Rule[];
-  /** A value from the timings, the chat's own first. */
-  timing(name: string, chat?: string): string | undefined;
+  /** The project's words and those of the given interfaces, by their short names. Without any, every interface's. */
+  words(slugs?: string[]): Words;
+  /** A value code obeys, the interface's own first. Undefined when it is off or was never set. */
+  setting(name: Setting, slug?: string): string | undefined;
 
   /** What is in effect now. Notices that have ended are left out. */
   items(place: Place): MemoryItem[];

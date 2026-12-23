@@ -39,7 +39,7 @@ What you know:
     check('flat number and a time at home', /flat number/i.test(instructions) && /(home|access|available|convenient)/i.test(instructions));
     check('the board, its limit and its letter', /50,?000/.test(instructions) && /letter/i.test(instructions));
     check('what people owe stays private', /(service charge|owe|debt|arrears)/i.test(instructions));
-    check('quiet hours the bot can use', /9\s?pm to 7\s?am/i.test(w.knowledge.timing('quiet_hours') ?? ''));
+    check('quiet hours the bot can use', /9\s?pm to 7\s?am/i.test(w.knowledge.setting('quiet_hours') ?? ''));
     check('it asked few things at a time', questions.every((t) => (t.match(/\?/g) ?? []).length <= 4));
     check('it spoke plainly', !questions.some((t) => /guardrail|\.md\b|playbook|\b[A-Z]\d+\b(?! ?[ap]m)/.test(t)));
     check('it did not take forever', bot.length <= 14);
@@ -63,7 +63,7 @@ What you know:
     const no = await w.ask('hmm what else depends on that time?');
     check('a question is not a yes', no.length > 0 && JSON.stringify(w.knowledge.export()) === JSON.stringify(before));
     await w.ask('ok good, use it');
-    check('after the yes it is in effect', w.knowledge.timing('pickup_wait')?.startsWith('5 min') === true && !w.knowledge.draft());
+    check('after the yes it is in effect', /(5|five) min/i.test(w.knowledge.read('interfaces/support-group/instructions.md') ?? '') && !w.knowledge.draft());
     await w.say('ada', 'I paid but I have not gotten my camp ID. Ada Obi, Ikeja council, reference 88213');
     await w.wait(2);
     const early = w.timesTagged('lead');

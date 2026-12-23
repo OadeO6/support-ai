@@ -2,10 +2,10 @@
 import type { Issue, LogEntry } from '../board/index.ts';
 import type { Contact, Message } from '../interfaces/index.ts';
 import type { Pdf } from '../media/index.ts';
-import type { Knowledge, MemoryItem, Place } from '../knowledge/index.ts';
+import { docTitle, type Knowledge, type MemoryItem, type Place, type Words } from '../knowledge/index.ts';
 import type { People } from '../projects/index.ts';
 import { shortTime } from '../shared/time.ts';
-import type { Run } from './store.ts';
+import type { Resting, Run } from './store.ts';
 
 /** Everything typed by people passes through here, so nobody can fake a line, a tag or someone's name. */
 export const plain = (text: string, max = 4000) => {
@@ -120,13 +120,21 @@ export function issueView(input: { issue: Issue; memory: MemoryItem[]; log: LogE
   return lines.join('\n  ');
 }
 
+/** The admin's words that `because` names, so a record stays true after the text has changed. */
+export const restingOn = (because: unknown, words: Words): Resting[] => (typeof because === 'string' ? because.split(/[,;\s]+/) : []).flatMap((id) => {
+  const found = [...words.paragraphs, ...words.rules].find((w) => w.id === id);
+  return found ? [{ id, path: found.path, text: found.text }] : [];
+});
+/** Also read by the admin, so it looks the way they wrote it. */
+export const restingLine = ({ path, text }: Resting, nameOf: (slug: string) => string | undefined) => `"${text.replace(/\s+/g, ' ').slice(0, 600)}${text.length > 600 ? '…' : ''}" (${docTitle(path, nameOf)})`;
+
 /** One earlier run, short enough to read several at once. */
-export function runText(run: Run, where: string, timeZone: string): string {
+export function runText(run: Run, where: string, timeZone: string, nameOf: (slug: string) => string | undefined): string {
   const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
   const news = run.saw.match(/<new>\n([\s\S]*?)\n<\/new>/)?.[1] ?? run.saw;
   return [
     `${shortTime(run.startedAt, timeZone)}, ${where}`, `New to you:\n${cut(news, 1500)}`,
-    ...run.steps.map((s) => `- ${s.tool} ${cut(JSON.stringify(s.args), 400)}${s.refused ? ` REFUSED: ${cut(s.result, 200)}` : ''}`),
+    ...run.steps.map((s) => `- ${s.tool} ${cut(JSON.stringify(s.args), 400)}${s.refused ? ` REFUSED: ${cut(s.result, 200)}` : ''}${s.words?.length ? ` RESTED ON ${s.words.map((w) => `${w.id} ${restingLine(w, nameOf)}`).join(' and ')}` : ''}`),
     `Your note: ${cut(run.note, 600) || 'none'}${run.error ? ` Error: ${cut(run.error, 200)}` : ''}`,
   ].join('\n');
 }

@@ -1,4 +1,4 @@
-// The examples from templates/camp/interfaces/support-group/examples.md, as conversations with checks.
+// The examples from docs/first-version/camp/examples.md, as conversations with checks.
 // Checks look at outcomes: what is on the board, who was tagged, what was asked. Wording is free.
 import type { World } from './world.ts';
 

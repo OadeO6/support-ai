@@ -24,13 +24,13 @@ The design. What is built so far is in [where we are](../where-we-are.md).
 ## The big picture
 
 ```
-Application: chat connections, AI accounts, general skills, guardrails
+Application: chat connections, AI accounts, general skills
 │
 ├── Project: Camp
 │   ├── Interfaces     support group, team group, admin chat ...
 │   ├── People         engineers, heads, leaders
 │   ├── Issue board    issues, blockers, logs
-│   └── Knowledge      playbooks, rules, lessons, history
+│   └── Knowledge      instruction and rule sets, playbooks, memory
 │
 └── Project: another team or event, fully separate
 ```
