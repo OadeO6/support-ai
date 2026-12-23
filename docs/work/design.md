@@ -8,13 +8,13 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 |---|---|
 | Issues, computer and phone (frames 1 to 6, 12 to 26, 38) | Finished. Checked against the code, reviewed twice. Shown to the owner |
 | Getting in: sign in, joining by link, projects (27 to 33, 37) | Finished. The same |
-| Assistant, computer and phone (7, 34 to 36) | Drawn. Checked against the code. The review's findings are fixed, not looked at again |
-| Interfaces and instructions (8 to 11, 40 to 42, 48 to 52) | Drawn. Checked against the code. Being reviewed |
-| Learned, People, Settings (43 to 47, 53 to 55) | Drawn. Checked against the code. Being reviewed |
+| Assistant, computer and phone (7, 34 to 36) | Drawn. Checked against the code. Reviewed twice, the last fixes are with the reviewer |
+| Interfaces and instructions (8 to 11, 40 to 42, 48 to 52, 56 to 59) | Drawn. Reviewed: 20 findings on these and the next row, 18 fixed, 2 decided differently. The fixes are with the reviewer |
+| Learned, People, Settings (43 to 47, 53 to 55, 60, 61) | The same |
 
 ## Next
 
-1. The review of the Assistant's fixes and of frames 8 to 11 and 40 to 55
+1. What the reviewer says about the last fixes, then show the owner the rest
 2. Compare the built pages with the drawings, at 1440 and 390 wide
 3. Loading and failing for the pages after Issues, using the same parts
 
@@ -31,6 +31,10 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 - **Undo and telling people:** the assistant waits until the ten seconds are over.
 - **Several approvals** can be open at once. "Mark approved" and "Clear" belong to one of them.
 
+- **Draft** is the word for proposed text. A project that isn't live is "Not published" on the page. A draft has no title.
+- **Accept** stands only where the whole draft is shown, with what was assumed. Elsewhere it says "Review".
+- **Reference documents** are .txt and .md only.
+- **Agreed to be built:** removing somebody's access, the order of AI accounts, a mark on Settings when something needs the admin, where problems are reported, "Mark a wait as late after".
 - **Resolved stays a column** on the board, this week only, although the reviewer would fold it: dragging a card there is how you resolve it.
 - **Filtering by a detail stays**, only for details that many issues share. Agreed earlier.
 
@@ -51,11 +55,14 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 | Examples that broke our own rules, or disagreed between screens | One set of made-up facts for all screens |
 | An example in which the assistant assigned an issue by itself, against our first rule | Read the brief's rules once more before calling a drawing finished |
 | The draft didn't show what was assumed, although the data has it | Go through every field in the data and ask where it is shown |
+| The main example gave a reason that the quoted words don't support | Read every example as if it were true, and check it against the words it quotes |
+| Drew set-up as pages to read, and left out doing it: publishing, a private chat, removing, writing on a phone | For each page, walk through the whole job from nothing to finished, on both sizes |
 | Several words for one thing (assign, give) | One word, the one in the documents |
 | Changed a layer by its name when two layers had that name. Twice | Find it inside its own frame, count the matches first, and look at every screen it could touch |
 
 ## Done
 
+- 2026-12-23: review of the set-up pages. Added steps for a new project, publishing and pausing, private chats, an interface's settings, the list of skills, writing by hand, and working sheets on the phone
 - 2026-12-23: second review of Issues. Project menu with Sign out, Undo on a phone, the assistant's bad days, what was assumed in a draft
 - 2026-12-23: the review of Issues. Added finished issues with Reopen, the "..." menu, loading and failing, 60 issues, a list by person, and a team member's view
 - 2026-12-23: old design deleted, as the owner asked. The file's version history still has it
