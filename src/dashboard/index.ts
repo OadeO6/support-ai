@@ -2,16 +2,19 @@
 import { obj, opt, str } from '@earendil-works/pi-schema';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { createMiddleware } from 'hono/factory';
 import { secureHeaders } from 'hono/secure-headers';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { App } from '../app.ts';
 import { Refused } from '../shared/change.ts';
+import { sameName } from '../shared/names.ts';
 import { entryRoutes, session } from './entry.ts';
 import { body, Problem, sameSite, type InProject } from './http.ts';
 import { assistantRoutes } from './assistant.ts';
 import { changeRoutes } from './changes.ts';
+import { MAX_FORM } from './files.ts';
 import { issueRoutes } from './issues.ts';
 
 export type { Activity } from './activity.ts';
@@ -47,12 +50,15 @@ function api(app: App) {
       const { name, person } = c.req.valid('json');
       const known = person === undefined ? undefined : people.get(person);
       if (person !== undefined && !known) throw new Problem(404, 'There is no such person in this project.');
-      const invited = known ?? people.add({ name: name ?? '', team: true });
+      // The same name again is the same person, who lost the link or never used it.
+      const namesake = known ? undefined : people.list().find((p) => p.team && sameName(p.name, name ?? ''));
+      if (namesake?.userId) throw new Problem(400, `${namesake.name} is on the team already. If this is someone else, add something to the name that tells them apart.`);
+      const invited = known ?? namesake ?? people.add({ name: name ?? '', team: true });
       return c.json({ person: { id: invited.id, name: invited.name }, path: `/join/${app.users.invite(invited.id)}` });
     })
     .route('/', issueRoutes(app))
     .route('/', assistantRoutes(app))
-    .route('/', changeRoutes(app));
+    .route('/', changeRoutes(app, sessions));
   return new Hono().route('/', entryRoutes(app, sessions)).route('/projects/:project', project);
 }
 /** What the pages know about the API. They import only this type. */
@@ -67,6 +73,10 @@ export function createDashboard(app: App, pages = PAGES) {
     contentSecurityPolicy: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'blob:', 'data:'], objectSrc: ["'none'"], baseUri: ["'none'"], formAction: ["'self'"], frameAncestors: ["'none'"] },
     xFrameOptions: 'DENY', referrerPolicy: 'same-origin', crossOriginOpenerPolicy: 'same-origin', strictTransportSecurity: false,
   }));
+  /** Nothing larger is even read, so nobody can fill the memory. Only files need more. */
+  const limited = (maxSize: number) => bodyLimit({ maxSize, onError: () => { throw new Problem(413, 'That is too large to send.'); } });
+  const [words, forms] = [limited(1024 * 1024), limited(MAX_FORM)];
+  server.use('/api/*', (c, next) => (c.req.header('content-type')?.startsWith('multipart/') ? forms : words)(c, next));
   server.use('/api/*', sameSite, async (c, next) => { c.header('cache-control', 'no-store'); await next(); });
   server.route('/api', api(app));
   server.all('/api/*', () => { throw new Problem(404, 'There is nothing at this address.'); });

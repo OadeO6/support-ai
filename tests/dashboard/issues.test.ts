@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
 import { waitKey } from '../../src/board/index.ts';
 import type { Change } from '../../src/shared/change.ts';
@@ -142,4 +143,62 @@ test('an open page hears which issue changed, and nothing of other projects', as
   const closed = t.app.close();
   while (!(await reader.read()).done);
   await closed;
+});
+
+test('two people changing the same issue both get what they meant', async () => {
+  const t = await withPages();
+  const tunde = await t.member(t.p.tunde, 'tunde@example.com');
+  const n = t.board.create({ title: 'One', submitter: ada0, labels: ['Payment'], description: '- [ ] Ali\n- [ ] Ruth', details: [{ label: 'Amount', value: '45,000' }] }, t.word).number;
+  const both = (a: unknown, b: unknown) => Promise.all([t.admin.patch(`${t.base}/issues/${n}`, a), tunde.patch(`${t.base}/issues/${n}`, b)]);
+  await both({ labels: { add: ['Room'] } }, { labels: { add: ['Bus'], remove: ['payment'] } });
+  await both({ helpers: { add: [t.p.lead] } }, { helpers: { add: [t.p.tunde, t.p.tunde] } });
+  await both({ ticks: [{ line: '- [ ] Ali', done: true }] }, { ticks: [{ line: '- [ ] Ruth', done: true }] });
+  await both({ details: { set: [{ label: 'Amount', value: '54,000' }] } }, { details: { set: [{ label: 'Amount', team: true }] } });
+  const now = t.board.get(n)!;
+  assert.deepEqual([now.labels, now.helpers, now.description.map((w) => w.text), now.details.map((d) => [d.value, d.team])], [['Room', 'Bus'], [t.p.lead, t.p.tunde], ['- [x] Ali', '- [x] Ruth'], [['54,000', true]]]);
+  assert.match((await t.admin.patch(`${t.base}/issues/${n}`, { ticks: [{ line: '- [ ] Zed', done: true }] })).body.error, /changed that line/);
+  await t.app.close();
+});
+
+test('a detail keeps its confirmation when it gets another name, and never takes the name of another', async () => {
+  const t = await withPages();
+  const n = t.board.create({ title: 'One', submitter: ada0, details: [{ label: 'Name on receipt', value: 'Kola' }, { label: 'Room', value: '4' }] }, t.word).number;
+  const set = async (detail: unknown) => (await t.admin.patch(`${t.base}/issues/${n}`, { details: { set: [detail] } })).body.error;
+  await t.admin.patch(`${t.base}/issues/${n}`, { details: { confirm: ['Name on receipt'] } });
+  await set({ label: 'payer', was: 'Name on receipt' });
+  await set({ label: 'PAYER', was: 'payer' });
+  assert.deepEqual(t.board.get(n)!.details.map((d) => [d.label, d.value, d.confirmedBy]), [['PAYER', 'Kola', t.p.admin], ['Room', '4', null]]);
+  assert.match(await set({ label: 'Room', was: 'PAYER' }), /already a detail/);
+  assert.match(await set({ label: 'Seat', was: 'Bed' }), /no detail "Bed"/);
+  await t.app.close();
+});
+
+test('a file is asked for each time, so it is gone after signing out, but sent only once', async () => {
+  const t = await withPages();
+  const n = t.board.create({ title: 'One', submitter: ada0 }, t.word).number;
+  const file = await t.app.interfaces.saveFile(t.project, { name: 'PTT.ogg', mime: 'audio/ogg; codecs=opus', data: new Uint8Array([1, 2, 3]) });
+  t.board.addFile(n, file, t.word);
+  const get = (headers = {}) => t.admin.send('GET', `${t.base}/issues/${n}/files/${file.id}`, undefined, headers);
+  const first = await get();
+  assert.deepEqual([first.headers.get('content-type'), first.headers.get('cache-control')], ['audio/ogg', 'private, no-cache']);
+  assert.match(first.headers.get('content-disposition')!, /^inline/, 'a voice note plays');
+  assert.equal((await get({ 'if-none-match': first.headers.get('etag')! })).status, 304);
+  await t.admin.post('/sign-out');
+  assert.equal((await get({ 'if-none-match': first.headers.get('etag')! })).status, 401);
+  await t.app.close();
+});
+
+test('an open page stops hearing anything once its access has ended, and leaves nothing behind', async () => {
+  const t = await withPages();
+  const tunde = await t.member(t.p.tunde, 'tunde@example.com');
+  const waiting = () => getEventListeners(t.app.closing, 'abort').length;
+  const before = waiting();
+  const listen = async () => { const reader = (await tunde.send('GET', `${t.base}/changes`)).body!.getReader(); await reader.read(); return reader; };
+  const reader = await listen();
+  assert.equal(waiting(), before + 1);
+  await tunde.post('/sign-out');
+  t.board.create({ title: 'Not for them', submitter: ada0 }, t.word);
+  assert.equal((await reader.read()).done, true);
+  assert.equal(waiting(), before);
+  await t.app.close();
 });

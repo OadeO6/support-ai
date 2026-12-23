@@ -15,7 +15,7 @@ import { firstName, listed, numberText } from '@/lib/words';
 import { AssignIssue, AssignMenu } from './assign-menu';
 import { useChange } from './data';
 import { Waiting } from './facts';
-import { isFinished } from './issue-card';
+import { isFinished } from './order';
 import { LabelMenu } from './label-menu';
 import { AddRelated, RelatedList } from './related';
 
@@ -29,9 +29,9 @@ function useAssigning({ issue }: Shown) {
   return {
     assign: (trigger: ReactElement) => (isFinished(issue) ? null : <AssignIssue card={issue} trigger={trigger} />),
     help: (trigger: ReactElement, align?: 'end') => <AssignMenu trigger={trigger} placeholder="Who is helping?" labels={issue.labels} chosen={helpers} without={issue.assignee ? [issue.assignee.id!] : []} {...(align && { align })}
-      onChoose={(person) => { if (person?.id) change.mutate({ number: issue.number, patch: { helpers: helpers.includes(person.id) ? helpers.filter((h) => h !== person.id) : [...helpers, person.id] } }); }} />,
+      onChoose={(person) => { if (person?.id) change.mutate({ number: issue.number, patch: { helpers: { [helpers.includes(person.id) ? 'remove' : 'add']: [person.id] } } }); }} />,
     urgent: (urgent: boolean) => change.mutate({ number: issue.number, patch: { urgent } }),
-    labels: (labels: string[]) => change.mutate({ number: issue.number, patch: { labels } }),
+    onLabel: (label: string, on: boolean) => change.mutate({ number: issue.number, patch: { labels: { [on ? 'add' : 'remove']: [label] } } }),
   };
 }
 
@@ -39,7 +39,7 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div
 
 export function SideFacts({ issue }: Shown) {
   const nameOf = useNameOf();
-  const { assign, help, urgent, labels } = useAssigning({ issue });
+  const { assign, help, urgent, onLabel } = useAssigning({ issue });
   const has = issue.assignee ? <><Face name={issue.assignee.name} size="small" /><span className="truncate">{nameOf(issue.assignee)}</span></> : <><NoFace size="small" /><span className="text-muted-foreground">Assign</span></>;
   return (
     <dl className="flex flex-col gap-[18px]">
@@ -47,7 +47,7 @@ export function SideFacts({ issue }: Shown) {
       <Fact name="Assigned to">{assign(<button type="button" className={flat}>{has}</button>) ?? (issue.assignee ? has : <span className="text-muted-foreground">Nobody</span>)}</Fact>
       <Fact name="Helping">{help(<button type="button" className={cn(flat, 'flex-wrap')}>{issue.helpers.length > 0 ? issue.helpers.map((h) => <span key={h.id} className="flex items-center gap-2"><Face name={h.name} size="small" />{nameOf(h)}</span>) : <span className="text-muted-foreground">Nobody</span>}</button>)}</Fact>
       <Fact name="Urgent"><button type="button" aria-pressed={issue.urgent} className={cn(flat, issue.urgent ? 'text-urgent' : 'text-muted-foreground')} onClick={() => urgent(!issue.urgent)}>{issue.urgent && <Flag className="size-3.5" />}{issue.urgent ? 'Yes' : 'No'}</button></Fact>
-      <Fact name="Labels">{issue.labels.map((label) => <Badge key={label} variant="outline">{label}</Badge>)}<LabelMenu labels={issue.labels} onChange={labels} align="end" trigger={<Button variant="ghost" size="icon" className="-my-1 size-6" aria-label="Change labels"><Plus className="size-3.5" /></Button>} /></Fact>
+      <Fact name="Labels">{issue.labels.map((label) => <Badge key={label} variant="outline" className="max-w-full shrink justify-start"><span className="truncate" title={label}>{label}</span></Badge>)}<LabelMenu labels={issue.labels} onLabel={onLabel} align="end" trigger={<Button variant="ghost" size="icon" className="-my-1 size-6" aria-label="Change labels"><Plus className="size-3.5" /></Button>} /></Fact>
     </dl>
   );
 }
@@ -70,10 +70,10 @@ export function Chips({ issue, onWaits }: Shown & { onWaits: () => void }) {
 /** The rest, one below the other. */
 export function MoreFacts({ issue, linkTo }: Shown & { linkTo: (issue: number) => string }) {
   const nameOf = useNameOf();
-  const { help, urgent, labels } = useAssigning({ issue });
+  const { help, urgent, onLabel } = useAssigning({ issue });
   return (
     <div className="flex flex-col">
-      <LabelMenu labels={issue.labels} onChange={labels} align="end" trigger={<ChoiceRow className="-mx-2" mark={<Tag />} name="Labels">{issue.labels.join(', ') || 'None'}</ChoiceRow>} />
+      <LabelMenu labels={issue.labels} onLabel={onLabel} align="end" trigger={<ChoiceRow className="-mx-2" mark={<Tag />} name="Labels">{issue.labels.join(', ') || 'None'}</ChoiceRow>} />
       {help(<ChoiceRow className="-mx-2" mark={<UsersRound />} name="Helping">{listed(issue.helpers.map((h) => firstName({ name: nameOf(h) }))) || 'Nobody'}</ChoiceRow>, 'end')}
       <label className="flex min-h-9 items-center gap-3 text-sm max-md:min-h-12"><Flag className="size-4 text-muted-foreground max-md:size-5" /><span className="flex-1">Urgent</span><Switch checked={issue.urgent} onCheckedChange={urgent} /></label>
       {issue.related.length > 0 ? (

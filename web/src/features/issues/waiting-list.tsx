@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { numberText } from '@/lib/words';
 import { Assignee } from './issue-card';
 import { Group } from './issue-list';
+import { byAwaited } from './order';
 
 const TIMES = ['Not asked by the assistant', 'Asked once', 'Asked twice'];
 export const useAsked = () => { const { timeZone } = useProject(); const now = useNow(); return (wait: WaitShown) => `${TIMES[wait.asked] ?? `Asked ${wait.asked} times`}${wait.lastAsked ? `, ${dayInWords(wait.lastAsked, timeZone, now)}` : ''}`; };
@@ -42,24 +43,18 @@ function Row({ card, wait, to, selected }: { card: Card; wait: WaitShown; to: st
   );
 }
 
-/** What everything waits for, by whom it depends on. You come first, then whoever has kept something waiting longest. */
 export function WaitingList({ cards, linkTo, selected }: { cards: Card[]; linkTo: (issue: number) => string; selected: number | null }) {
   const { me } = useProject();
   const nameOf = useNameOf();
-  const rows = cards.flatMap((card) => card.waiting.map((wait) => ({ card, wait }))).sort((a, b) => a.wait.since.localeCompare(b.wait.since));
-  const groups = [...Map.groupBy(rows, ({ wait }) => wait.who.id ?? wait.who.name)].sort(([a], [b]) => Number(b === me.id) - Number(a === me.id));
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      {groups.map(([key, list]) => {
-        const { who } = list[0]!.wait;
-        return (
-          <Group key={key} mark={who.id ? <Face name={who.name} size="small" /> : <UserRound className="size-4 text-muted-foreground" />} title={nameOf(who)} count={list.length} about={list.every((r) => r.wait.reporter) ? 'reported it' : undefined}>
+      {byAwaited(cards, me.id).map(({ who, rows: list }) => (
+          <Group key={who.id ?? who.name} mark={who.id ? <Face name={who.name} size="small" /> : <UserRound className="size-4 text-muted-foreground" />} title={nameOf(who)} count={list.length} about={list.every((r) => r.wait.reporter) ? 'reported it' : undefined}>
             <ul>
               {list.map(({ card, wait }) => <Row key={`${card.number} ${wait.name}`} card={card} wait={wait} to={linkTo(card.number)} selected={selected === card.number} />)}
             </ul>
           </Group>
-        );
-      })}
+      ))}
     </div>
   );
 }

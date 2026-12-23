@@ -1,14 +1,16 @@
 import { ArrowUp, Paperclip, X } from 'lucide-react';
-import { useState } from 'react';
 import { PickFiles } from '@/components/pick-files';
 import { Button } from '@/components/ui/button';
+import { useProject } from '@/features/project';
 import { usePhone } from '@/hooks/use-phone';
+import { useUnsent } from '@/lib/unsent';
 
 /** Enter sends on a computer. On a phone it starts a new line, because the button is right there. */
 export function WriteBox({ onSend }: { onSend: (text: string, files: File[]) => void }) {
   const phone = usePhone();
-  const [text, setText] = useState('');
-  const [files, setFiles] = useState<File[]>([]);
+  const { id } = useProject();
+  const [text, setText] = useUnsent(`${id}/assistant`, '');
+  const [files, setFiles] = useUnsent<File[]>(`${id}/assistant/files`, []);
   const ready = text.trim() !== '' || files.length > 0;
   const send = () => { if (ready) { onSend(text.trim(), files); setText(''); setFiles([]); } };
   return (

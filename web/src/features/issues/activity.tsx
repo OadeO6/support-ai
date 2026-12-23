@@ -10,6 +10,7 @@ import { useNameOf, useProject } from '@/features/project';
 import { useNow } from '@/hooks/use-now';
 import type { Activity as Entry, FullIssue } from '@/lib/api';
 import { moment } from '@/lib/time';
+import { useUnsent } from '@/lib/unsent';
 import { cn } from '@/lib/utils';
 import { firstName } from '@/lib/words';
 import { useAddFiles, useAddNote, useUndo } from './data';
@@ -64,10 +65,12 @@ export function Activity({ issue, narrow }: { issue: FullIssue; narrow: boolean 
 
 /** A note is for the team. The assistant takes it into account and never repeats it to anyone else. */
 export function NoteBox({ issue, bar = false }: { issue: number; /** On one line at the bottom of a phone. */ bar?: boolean }) {
-  const [text, setText] = useState('');
+  const { id } = useProject();
+  const [text, setText] = useUnsent(`${id}/${issue}/note`, '');
   const add = useAddNote();
   const files = useAddFiles();
-  const save = () => { if (text.trim() && !add.isPending) add.mutate({ number: issue, text }, { onSuccess: () => setText('') }); };
+  // Someone may go on typing while it is being saved. Only what was sent is taken out.
+  const save = () => { if (text.trim() && !add.isPending) add.mutateAsync({ number: issue, text }).then(() => setText((now) => now.replace(text, '').trimStart()), () => {}); };
   const box = (
     <Textarea aria-label="A note for the team" placeholder={bar ? 'Leave a note for the team' : 'Leave a note for the team. The assistant reads it too.'} rows={bar ? 1 : 2} maxLength={5000} value={text} aria-invalid={add.error ? true : undefined}
       className={bar ? 'max-h-32 min-h-11 rounded-3xl py-2.5' : 'min-h-0 border-0 bg-transparent p-0 focus-visible:ring-0'} onChange={(e) => setText(e.target.value)}

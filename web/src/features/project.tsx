@@ -28,6 +28,7 @@ function useChanges(project: string): boolean {
   useEffect(() => {
     let source: EventSource | undefined;
     let lost = false;
+    let again: ReturnType<typeof setTimeout> | undefined;
     const listen = () => {
       source = new EventSource(`/api/projects/${project}/changes`);
       source.addEventListener('hello', () => {
@@ -45,9 +46,16 @@ function useChanges(project: string): boolean {
         // It may have written or changed the draft, which the page counts.
         void client.invalidateQueries({ queryKey: ['project', project, 'about'] });
       });
-      source.addEventListener('error', () => { lost = true; setConnected(false); });
+      source.addEventListener('error', () => {
+        lost = true; setConnected(false);
+        // A browser tries again by itself when the connection breaks, but not after an answer: the access ended, or a proxy had none.
+        if (source?.readyState !== EventSource.CLOSED) return;
+        stop();
+        void client.invalidateQueries({ queryKey: ['project', project, 'about'] });
+        again = setTimeout(look, 5_000);
+      });
     };
-    const stop = () => { source?.close(); source = undefined; };
+    const stop = () => { clearTimeout(again); source?.close(); source = undefined; };
     const look = () => { if (document.hidden) { stop(); lost = true; } else if (!source) listen(); };
     look();
     document.addEventListener('visibilitychange', look);

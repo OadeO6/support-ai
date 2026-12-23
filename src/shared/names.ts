@@ -1,5 +1,5 @@
-/** The words of a name, for comparing. Signs that mean something, as in "C++" or "Amount (₦)", are kept. */
-const wordsOf = (name: string) => name.normalize('NFC').toLowerCase().replace(/[_\s]+|(?<=[\p{L}\p{N}])[-–](?=[\p{L}\p{N}])/gu, ' ').replace(/['’"“”‘.,:;!?()[\]{}]/g, '').split(' ').filter(Boolean);
+/** The words of a name, for comparing. Signs that mean something, as in "C++", "Amount (₦)" or "Room 1.2", are kept. */
+const wordsOf = (name: string) => name.normalize('NFC').toLowerCase().replace(/[_\s]+|(?<=[\p{L}\p{N}])[-–](?=[\p{L}\p{N}])/gu, ' ').replace(/['’"“”‘!?()[\]{}]|(?<![\p{L}\p{N}])[.,:;]|[.,:;](?![\p{L}\p{N}])/gu, '').split(' ').filter(Boolean);
 
 /** 'Camp ID', 'camp id' and 'camp_id' are the same name. Anything that could mean something else is not: see `alike`. */
 export const slugOf = (name: string) => wordsOf(name).join('_');

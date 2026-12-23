@@ -13,7 +13,7 @@ export function useView() {
   const [params, setParams] = useSearchParams();
   const change = useCallback((edit: (next: URLSearchParams) => void, replace = false) => setParams((now) => { const next = new URLSearchParams(now); edit(next); return next; }, { replace }), [setParams]);
   const query = useMemo(() => Object.fromEntries([...FILTERS, ...SWITCHES].flatMap((name) => (params.has(name) ? [[name, params.getAll(name)]] : []))) as Partial<Record<FilterName, string[]>>, [params]);
-  const view = (['mine', 'waiting'] as const).find((v) => v === params.get('view')) ?? 'open';
+  const view: View = (['mine', 'waiting'] as const).find((v) => v === params.get('view')) ?? 'open';
   return {
     view, query, filtered: Object.keys(query).length > 0, open: Number(params.get('issue')) || null,
     setView: (next: View) => change((p) => { if (next === 'open') p.delete('view'); else p.set('view', next); }),

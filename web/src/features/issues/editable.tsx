@@ -1,10 +1,13 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { NotSaved } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { useProject } from '@/features/project';
 import { Failed } from '@/lib/api';
+import { useUnsent } from '@/lib/unsent';
 import { cn } from '@/lib/utils';
 import { useChange, useFreshIssue } from './data';
+import { readable } from './written';
 
 type Props = {
   number: number;
@@ -26,15 +29,19 @@ const startAtEnd = (box: HTMLTextAreaElement | null) => box?.setSelectionRange(b
  * somebody changed the text meanwhile, theirs is shown above it to bring the two together.
  */
 export function Editable({ number, field, label, text, version, className, children }: Props) {
-  const [writing, setWriting] = useState<{ mine: string; from: string; version: number; theirs?: string } | null>(null);
+  const { id } = useProject();
+  const [writing, setWriting] = useUnsent<{ mine: string; from: string; version: number; theirs?: string } | null>(`${id}/${number}/${field}`, null);
+  /** Pressed just now, and not opened by itself because something wasn't saved. Only then does the box take the cursor. */
   const wrote = useRef(false);
   const change = useChange();
   const fresh = useFreshIssue();
+  const start = () => { wrote.current = true; setWriting({ mine: text, from: text, version }); };
   if (!writing) {
     return (
-      <div className="group/edit relative">
+      // The words can be selected with the mouse, so the press is heard here and not by something lying on top of them.
+      <div className="group/edit relative cursor-text" onClick={(event) => { if (!(event.target as Element).closest('a, button, label') && !window.getSelection()?.toString()) start(); }}>
         <div className={className}>{children}</div>
-        <button type="button" autoFocus={wrote.current} aria-label={`Change the ${label}`} onClick={() => { if (!window.getSelection()?.toString()) { wrote.current = true; setWriting({ mine: text, from: text, version }); } }} className="absolute -inset-x-2 -inset-y-1 cursor-text rounded-lg outline-none group-hover/edit:ring-1 group-hover/edit:ring-border focus-visible:ring-2 focus-visible:ring-ring/60" />
+        <button type="button" autoFocus={wrote.current} aria-label={`Change the ${label}`} onClick={start} className="pointer-events-none absolute -inset-x-2 -inset-y-1 rounded-lg outline-none group-hover/edit:ring-1 group-hover/edit:ring-border focus-visible:ring-2 focus-visible:ring-ring/60" />
       </div>
     );
   }
@@ -47,9 +54,9 @@ export function Editable({ number, field, label, text, version, className, child
     } catch (error) {
       if (!(error instanceof Failed) || error.status !== 412) return;
       const now = await fresh(number);
-      const theirs = field === 'title' ? now.title : now.description.map((w) => w.text).join('\n\n');
+      const theirs = field === 'title' ? now.title : readable(now.description);
       // Something else about the issue changed, which has nothing to do with this text.
-      if (theirs === as.from || field === 'title' && theirs === text) await save({ ...as, version: now.version, from: as.from });
+      if (theirs === as.from) await save({ ...as, version: now.version, from: as.from });
       else setWriting({ mine: as.mine, from: theirs, version: now.version, theirs });
     }
   };
@@ -57,7 +64,7 @@ export function Editable({ number, field, label, text, version, className, child
   return (
     <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       {writing.theirs !== undefined && <div role="status" className="flex flex-col gap-2 text-sm"><p className="font-medium">Somebody changed this while you were writing. It now says:</p><p className="whitespace-pre-wrap text-muted-foreground">{writing.theirs}</p></div>}
-      <Textarea ref={startAtEnd} aria-label={label} autoFocus rows={field === 'title' ? 1 : 3} maxLength={field === 'title' ? 200 : 6000} value={writing.mine} aria-invalid={problem ? true : undefined}
+      <Textarea ref={startAtEnd} aria-label={label} autoFocus={wrote.current} rows={field === 'title' ? 1 : 3} maxLength={field === 'title' ? 200 : 6000} value={writing.mine} aria-invalid={problem ? true : undefined}
         className={cn('min-h-0', className)}
         onChange={(e) => setWriting({ ...writing, mine: field === 'title' ? e.target.value.replace(/\n/g, ' ') : e.target.value })}
         onKeyDown={(e) => {

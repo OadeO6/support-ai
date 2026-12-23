@@ -14,9 +14,8 @@ import { lowerFirst, numberText } from '@/lib/words';
 import { NoteBox } from './activity';
 import { useBoard, useChange, useIssue } from './data';
 import { CloseSteps, ResolveBox } from './finish';
-import { isFinished } from './issue-card';
+import { byAwaited, byPerson, inView, isFinished, sorted } from './order';
 import { IssueView } from './issue-view';
-import { sorted } from './order';
 import { useDisplay, useView } from './use-view';
 
 const copyLink = (project: string, number: number) => navigator.clipboard.writeText(`${window.location.origin}/p/${project}/issues/${number}`).then(() => say('Link copied'), () => say('The link could not be copied'));
@@ -39,15 +38,20 @@ function MoreMenu({ issue }: { issue: FullIssue }) {
   );
 }
 
-/** The issues before and after this one, in the order of the list it was opened from. */
+/** The issues before and after this one, in the order of the list or column it was opened from. */
 function useNeighbours(issue: Pick<Card, 'number' | 'status'> | undefined) {
-  const view = useView();
+  const { me } = useProject();
+  const { view, query } = useView();
   const [display] = useDisplay();
-  const { data } = useBoard(view.query);
+  const { data } = useBoard(query);
   if (!issue || !data) return null;
-  const list = issue.status === 'resolved' || issue.status === 'closed' ? data[issue.status].issues : sorted(data.open.filter((c) => c.status === issue.status), display.sort);
+  const open = sorted(inView(data.open, view, me.id), display.sort);
+  const [list, words] = issue.status === 'resolved' || issue.status === 'closed' ? [data[issue.status].issues, lowerFirst(STATUS[issue.status])]
+    : view === 'waiting' ? [[...new Set(byAwaited(open, me.id).flatMap(({ rows }) => rows.map(({ card }) => card)))], 'waiting']
+      : view === 'open' && display.layout === 'list' && display.group === 'person' ? [byPerson(open).flatMap(({ cards }) => cards), 'open']
+        : [open.filter((c) => c.status === issue.status), lowerFirst(STATUS[issue.status])];
   const at = list.findIndex((c) => c.number === issue.number);
-  return at === -1 ? null : { before: list[at - 1]?.number, after: list[at + 1]?.number, words: `${at + 1} of ${list.length} ${lowerFirst(STATUS[issue.status])}` };
+  return at === -1 ? null : { before: list[at - 1]?.number, after: list[at + 1]?.number, words: `${at + 1} of ${list.length} ${words}` };
 }
 
 /** One issue with its header, in full or beside the board. */

@@ -15,7 +15,7 @@ import { Attachments } from './attachments';
 import { Description } from './description';
 import { Details } from './details';
 import { Editable } from './editable';
-import { isFinished } from './issue-card';
+import { isFinished } from './order';
 import { Related } from './related';
 import { Waits } from './waits';
 

@@ -4,7 +4,7 @@ import { findIssues } from '../board/find.ts';
 import { findWaits, waitKey, waitName, type Board, type Issue, type IssuePatch, type NewDetail, type NewWait, type Wait } from '../board/index.ts';
 import type { Interface, Interfaces } from '../interfaces/index.ts';
 import { advice, draftText, KINDS, notAdded, sinceSeen, unknownNames, type Knowledge, type NewItem, type Place, type Words } from '../knowledge/index.ts';
-import type { Person, ProjectPeople } from '../projects/index.ts';
+import type { ProjectPeople } from '../projects/index.ts';
 import type { Media } from '../media/index.ts';
 import type { Skill } from '../skills/index.ts';
 import { Refused, type Change } from '../shared/change.ts';
@@ -550,11 +550,13 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       const how = { observed: change.source?.startsWith('#') ?? false };
       // What a risky item would replace stays in effect until it is agreed.
       const before = new Set(knowledge.items(place).map((item) => item.id));
-      const saved = risky.length === add.length && risky.length > 0 ? { added: [], closed: [] } : knowledge.remember(place, { add: safe, close: risky.length > 0 ? [] : args.close ?? [] }, change, how);
+      const { saved, waiting } = knowledge.whole(() => ({
+        saved: risky.length === add.length && risky.length > 0 ? { added: [], closed: [] } : knowledge.remember(place, { add: safe, close: risky.length > 0 ? [] : args.close ?? [] }, change, how),
+        waiting: risky.length === 0 ? [] : knowledge.remember(place, { add: risky }, change, { ...how, proposed: true, replaces: args.close ?? [] }).added,
+      }));
       const { closed } = saved;
       const added = saved.added.filter((item) => !before.has(item.id));
       const known = saved.added.filter((item) => before.has(item.id));
-      const waiting = risky.length === 0 ? [] : knowledge.remember(place, { add: risky }, change, { ...how, proposed: true, replaces: args.close ?? [] }).added;
       const done = [added.length ? `Saved ${added.map((i) => i.id).join(', ')}` : '', closed.length ? `closed ${closed.map((i) => i.id).join(', ')}` : '', known.length ? `you already knew ${known.map((i) => i.id).join(', ')}` : ''].filter(Boolean);
       if (waiting.length > 0) {
         run.toConfirm.push({ item: waiting[0]!.id, tell: args.tell!.trim(), by: change.onWordOf ?? null, source: change.source ?? '' });

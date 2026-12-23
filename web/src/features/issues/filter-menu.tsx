@@ -82,7 +82,11 @@ export function FilterMenu({ view, trigger }: { view: ViewState; trigger?: React
 export function FilterBar({ view }: { view: ViewState }) {
   const filters = useFilters(view.filtered);
   if (!view.filtered) return null;
-  const on = filters.map((filter) => ({ ...filter, values: (view.query[filter.name] ?? []).filter((v) => filter.name !== 'detail' || v.startsWith(`${filter.title}=`)) })).filter((f) => f.values.length > 0);
+  const inUse = view.query.detail ?? [];
+  // A link can filter by a detail that only few issues have, which the menu doesn't offer.
+  const rare = [...new Set(inUse.map((d) => d.split('=')[0]!))].filter((title) => !filters.some((f) => f.name === 'detail' && f.title === title))
+    .map((title): Filter => ({ name: 'detail', key: `detail ${title}`, title, icon: FileText, choices: [{ value: title, name: 'Any', issues: 0 }, ...inUse.map((value) => ({ value, name: value.slice(title.length + 1), issues: 0 }))] }));
+  const on = [...filters, ...rare].map((filter) => ({ ...filter, values: (view.query[filter.name] ?? []).filter((v) => filter.name !== 'detail' || v === filter.title || v.startsWith(`${filter.title}=`)) })).filter((f) => f.values.length > 0);
   return (
     <div className="flex flex-wrap items-center gap-2 border-b px-5 py-2 max-md:px-4">
       {on.map(({ key, name, title, choices, values }) => {

@@ -1,5 +1,6 @@
 // The real pages in a real browser, against a made-up project. Skipped where there is no browser or the pages aren't built.
-import { serve, type ServerType } from '@hono/node-server';
+import { serve } from '@hono/node-server';
+import type { Server } from 'node:http';
 import assert from 'node:assert/strict';
 import { existsSync, globSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -21,7 +22,7 @@ async function open(test: TestContext, path = '', { who = 'bola', phone = false 
   const made = await sample();
   const now = Date.now();
   made.app.clock.now = () => new Date(now);
-  const server = await new Promise<ServerType>((ready) => { const s: ServerType = serve({ fetch: createDashboard(made.app).fetch, port: 0, hostname: '127.0.0.1' }, () => ready(s)); });
+  const server = await new Promise<Server>((ready) => { const s = serve({ fetch: createDashboard(made.app).fetch, port: 0, hostname: '127.0.0.1' }, () => ready(s)) as Server; });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const problems: string[] = [];
   const contexts: BrowserContext[] = [];
@@ -38,11 +39,11 @@ async function open(test: TestContext, path = '', { who = 'bola', phone = false 
   };
   test.after(async () => {
     await Promise.all(contexts.map((c) => c.close()));
-    const closing = made.app.close(); server.close(); (server as { closeAllConnections?: () => void }).closeAllConnections?.(); await closing;
+    const closing = made.app.close(); server.close(); server.closeAllConnections(); await closing;
     assert.deepEqual(problems, [], 'the browser reported a problem');
   });
   const page = await signIn(who);
-  return { ...made, page, signIn, base, board: made.app.board(made.project) };
+  return { ...made, page, signIn, base, server, board: made.app.board(made.project) };
 }
 /** Not the copy that is there for a moment while a card settles, which only the eye should see. */
 const card = (page: Page, title: string) => page.locator('article:not([aria-hidden])', { hasText: title });
@@ -53,7 +54,10 @@ const drag = async (page: Page, title: string, column: string) => {
   await page.mouse.down(); await page.mouse.move(from.x + 90, from.y + 40, { steps: 4 });
   await page.mouse.move(to.x + to.width / 2, to.y + 220, { steps: 12 }); await page.waitForTimeout(80); await page.mouse.up();
 };
-const until = async (test: () => boolean, what: string) => { for (let i = 0; i < 100; i++) { if (test()) return; await new Promise((r) => setTimeout(r, 30)); } assert.fail(what); };
+const until = async (test: () => boolean | Promise<boolean>, what: string) => { for (let i = 0; i < 100; i++) { if (await test()) return; await new Promise((r) => setTimeout(r, 30)); } assert.fail(what); };
+
+/** Every answer of the server takes this long, as on a phone network. */
+const slow = (page: Page, ms: number) => page.route('**/api/projects/**', async (route) => { if (!route.request().url().endsWith('/changes')) await new Promise((r) => setTimeout(r, ms)); await route.continue().catch(() => {}); });
 
 describe('the pages', { skip, concurrency: 3 }, () => {
   test('dragging a card asks what it has to know: who takes it, or what fixed it, and can be undone', async (test) => {
@@ -87,7 +91,8 @@ describe('the pages', { skip, concurrency: 3 }, () => {
     const t = await open(test);
     const { main } = t as { main: number };
     await t.page.goto(`${t.base}/p/${t.project}/issues/${main}`);
-    await t.page.getByRole('button', { name: 'Change the description' }).click();
+    await t.page.getByRole('region', { name: 'Attachments' }).waitFor();
+    await t.page.getByText('Ada paid for her place on Friday').click();
     const box = t.page.getByRole('textbox', { name: 'description' });
     await box.fill('My own words.');
     // Something else on the issue changes: that must not stand in the way. Then the text itself does.
@@ -100,7 +105,7 @@ describe('the pages', { skip, concurrency: 3 }, () => {
     await box.fill('Tunde wrote this. My own words.');
     await t.page.getByRole('button', { name: 'Save' }).click();
     await until(() => t.board.get(main)!.description[0]!.text === 'Tunde wrote this. My own words.', 'it was not saved');
-    await t.page.getByRole('button', { name: 'Change the title' }).click();
+    await t.page.getByRole('heading', { level: 1 }).click();
     t.board.update(main, { urgent: false }, { actor: { kind: 'person', personId: t.team.Tunde! } });
     await t.page.getByRole('textbox', { name: 'title' }).fill('A better title');
     await t.page.keyboard.press('Enter');
@@ -121,6 +126,136 @@ describe('the pages', { skip, concurrency: 3 }, () => {
     await t.page.unroute('**/notes');
     await t.page.getByRole('button', { name: 'Try again' }).click();
     await until(() => t.board.notes(8).some((n) => n.text === 'Musa said yes on the phone.'), 'the note was not saved');
+  });
+
+  test('two people at one issue: nothing either of them wrote is overwritten or lost', async (test) => {
+    const t = await open(test, '/issues/10');
+    const { page } = t;
+    const by = { actor: { kind: 'person' as const, personId: t.team.Tunde! } };
+    const warning = page.getByText('Somebody changed this while you were writing');
+    // The page shows the other title at once, and still knows which one the person started from.
+    await page.getByRole('heading', { level: 1 }).click();
+    await page.getByRole('textbox', { name: 'title' }).fill('What Bola wrote');
+    t.board.update(10, { title: 'What Tunde wrote' }, by);
+    await until(async () => (await page.title()).includes('What Tunde wrote'), 'the page did not hear of it');
+    await page.keyboard.press('Enter');
+    await warning.waitFor();
+    assert.equal(t.board.get(10)!.title, 'What Tunde wrote');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    // A list in the text is not a change of it.
+    await page.getByRole('button', { name: 'Change the description' }).focus();
+    await page.keyboard.press('Enter');
+    const box = page.getByRole('textbox', { name: 'description' });
+    await box.fill(`${await box.inputValue()}\n\nThey come by bus.`);
+    t.board.update(10, { urgent: true }, by);
+    await page.getByRole('button', { name: 'Save' }).click();
+    await until(() => t.board.get(10)!.description.at(-1)!.text === 'They come by bus.', 'something else on the issue stood in the way');
+    await slow(page, 250);
+    await page.getByRole('checkbox', { name: 'Ali Musa' }).click();
+    await page.getByRole('checkbox', { name: 'Ruth Musa' }).click();
+    await until(() => ['Ali Musa', 'Ruth Musa'].every((name) => t.board.get(10)!.description.some((w) => w.text === `- [x] ${name}`)), 'one of the ticks was lost');
+    await page.getByRole('button', { name: 'Change labels' }).click();
+    for (const label of ['Payment', 'Room']) await page.getByRole('option', { name: new RegExp(`^${label}`) }).click();
+    await until(() => ['Payment', 'Room'].every((l) => t.board.get(10)!.labels.includes(l)), 'one of the labels was lost');
+  });
+
+  test('a detail somebody corrected is not put back by someone changing something else about it', async (test) => {
+    const t = await open(test, '/issues/8');
+    const { page } = t;
+    await page.getByRole('button', { name: /^Amount/ }).click();
+    await page.getByLabel('What it says').waitFor();
+    t.board.update(8, { details: { set: [{ label: 'Amount', value: '54,000' }] } }, { actor: { kind: 'person', personId: t.team.Tunde! } });
+    await until(async () => await page.getByLabel('What it says').inputValue() === '54,000', 'the open box still shows the old value');
+    await page.getByRole('switch', { name: /Only for the team/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await until(() => t.board.get(8)!.details.some((d) => d.value === '54,000' && d.team), 'the old value came back');
+  });
+
+  test('words that were not sent are there again after closing, going on, and going back', async (test) => {
+    const t = await open(test);
+    const { page } = t;
+    await card(page, 'Stuck at the gate').getByRole('link').click();
+    const panel = page.getByRole('complementary', { name: 'Issue' });
+    const note = panel.getByRole('textbox', { name: 'A note for the team' });
+    await note.fill('A long note');
+    await panel.getByText('Stuck at the gate').first().waitFor();
+    await panel.getByRole('button', { name: 'Change the description' }).focus();
+    await page.keyboard.press('Enter');
+    await panel.getByRole('textbox', { name: 'description' }).fill('A new description');
+    await panel.getByRole('link', { name: 'Next issue' }).click();
+    await until(async () => await note.inputValue() === '', 'the note went to another issue');
+    await panel.getByRole('button', { name: 'Close this panel' }).click();
+    await card(page, 'Stuck at the gate').getByRole('link').click();
+    assert.equal(await note.inputValue(), 'A long note');
+    assert.equal(await panel.getByRole('textbox', { name: 'description' }).inputValue(), 'A new description');
+    // Typed while the first part is being saved.
+    await slow(page, 400);
+    await note.press('Control+Enter');
+    await note.pressSequentially(' and more', { delay: 5 });
+    await until(async () => await note.inputValue() === 'and more', 'what was typed meanwhile is gone');
+    await panel.getByRole('button', { name: 'Close this panel' }).click();
+    await page.getByRole('button', { name: 'New issue', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Title' }).fill('Something long');
+    await page.mouse.click(20, 850);
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'New issue', exact: true }).click();
+    assert.equal(await page.getByRole('textbox', { name: 'Title' }).inputValue(), 'Something long');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'New issue', exact: true }).click();
+    assert.equal(await page.getByRole('textbox', { name: 'Title' }).inputValue(), '', 'Cancel throws it away');
+  });
+
+  test('what failed is not shown as done: assigning, and one of several files', async (test) => {
+    const t = await open(test);
+    const { page } = t;
+    await page.route('**/issues/12', (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"Something went wrong on the server."}' }) : route.continue()));
+    await card(page, 'Refund for a place').getByRole('button', { name: /Assign #012/ }).click();
+    await page.getByRole('option', { name: /^Femi/ }).click();
+    await page.getByText('Something went wrong on the server.').waitFor();
+    await page.getByRole('region', { name: 'New', exact: true }).getByText('Refund for a place').waitFor();
+    await page.goto(`${t.base}/p/${t.project}/issues/8`);
+    await page.locator('input[type=file]').first().setInputFiles([{ name: 'empty.txt', mimeType: 'text/plain', buffer: Buffer.from('') }, { name: 'good.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }]);
+    await page.getByText('“empty.txt” was not added. It is empty.').waitFor();
+    assert.ok(t.board.files(8).some((f) => f.name === 'good.txt'));
+  });
+
+  test('a finished issue nobody had asks who when it is dropped on In progress', async (test) => {
+    const t = await open(test);
+    const by = { actor: { kind: 'person' as const, personId: t.team.Bola! } };
+    const { number } = t.board.create({ title: 'Nobody took this one', submitter: { id: null, name: 'Zed' } }, by);
+    t.board.update(number, { status: 'resolved' }, by);
+    await t.page.getByRole('region', { name: 'Resolved' }).getByText('Nobody took this one').waitFor();
+    await drag(t.page, 'Nobody took this one', 'In progress');
+    await t.page.getByPlaceholder(/^Assign #/).fill('fem');
+    assert.equal(t.board.get(number)!.status, 'resolved');
+    await t.page.keyboard.press('Enter');
+    await until(() => t.board.get(number)!.assignee === t.team.Femi && t.board.get(number)!.status === 'in_progress', 'it was not opened again and assigned');
+  });
+
+  test('next and previous follow the list the issue was opened from', async (test) => {
+    const { page } = await open(test, '?view=mine', { who: 'tunde' });
+    await page.locator('main li a').first().waitFor();
+    const mine = await page.locator('main li a').allInnerTexts();
+    await page.locator('main li a').last().click();
+    const title = page.getByRole('complementary', { name: 'Issue' }).getByRole('heading', { level: 1 });
+    for (const key of ['k', 'k', 'j', 'j', 'j']) { await title.waitFor(); assert.ok(mine.includes(await title.innerText()), `${await title.innerText()} is not in the list`); await page.locator('body').press(key); await page.waitForTimeout(80); }
+  });
+
+  test('when the access ends the page says so, and it comes back by itself after a proxy had no answer', async (test) => {
+    const t = await open(test);
+    const { page } = t;
+    await card(page, 'Stuck at the gate').waitFor();
+    let broken = true;
+    await page.route('**/changes', (route) => (broken ? route.fulfill({ status: 502, body: 'Bad gateway' }) : route.continue()));
+    t.server.closeAllConnections();
+    const away = page.getByText(/No connection/);
+    await away.waitFor({ timeout: 10_000 });
+    broken = false;
+    await away.waitFor({ state: 'detached', timeout: 10_000 });
+    // A new password ends every session.
+    await t.app.users.useLink(t.app.users.invite(), { name: 'x', email: 'x@example.com', password: 'another password' });
+    t.board.create({ title: 'Came after that', submitter: { id: null, name: 'Zed' } }, { actor: { kind: 'bot' }, source: 'm999' });
+    await page.waitForURL(/sign-in/, { timeout: 10_000 });
   });
 
   test('details: a new one, asking for one, giving it, and only for the team', async (test) => {

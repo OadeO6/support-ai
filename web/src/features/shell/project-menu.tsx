@@ -6,6 +6,7 @@ import { Face } from '@/components/person';
 import { Pop } from '@/components/pop';
 import { meQuery, useProject } from '@/features/project';
 import { api, ask } from '@/lib/api';
+import { forgetUnsent } from '@/lib/unsent';
 import { cn } from '@/lib/utils';
 import { initials } from '@/lib/words';
 
@@ -18,7 +19,7 @@ export function ProjectMenu({ trigger }: { trigger: ReactElement }) {
   const { data } = useQuery(meQuery);
   const client = useQueryClient();
   const navigate = useNavigate();
-  const signOut = useMutation({ mutationFn: () => ask(api['sign-out'].$post()), onSuccess: () => { client.clear(); void navigate('/sign-in'); } });
+  const signOut = useMutation({ mutationFn: () => ask(api['sign-out'].$post()), onSuccess: () => { client.clear(); forgetUnsent(); void navigate('/sign-in'); } });
   const row = 'flex min-h-[34px] w-full items-center gap-2.5 rounded-md px-2.5 py-1 text-sm outline-none hover:bg-accent focus-visible:bg-accent max-md:min-h-12';
   return (
     <Pop title="Projects" trigger={trigger} className="w-[256px]">

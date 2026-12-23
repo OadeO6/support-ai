@@ -31,9 +31,9 @@ type Props = {
 };
 
 /** Who has this issue. Choosing someone gives it to them at once. */
-export function AssignIssue({ card, ...props }: Pick<Props, 'trigger' | 'align' | 'open' | 'onOpenChange' | 'escape'> & { card: Pick<Card, 'number' | 'labels' | 'assignee'> }) {
+export function AssignIssue({ card, ...props }: Pick<Props, 'trigger' | 'align' | 'open' | 'onOpenChange' | 'escape'> & { card: Pick<Card, 'number' | 'status' | 'labels' | 'assignee'> }) {
   const assign = useAssign();
-  return <AssignMenu {...props} placeholder={`Assign ${numberText(card.number)} to...`} labels={card.labels} chosen={card.assignee ? [card.assignee.id!] : []} nobody={card.assignee !== null} onChoose={(person) => assign(card.number, person)} />;
+  return <AssignMenu {...props} placeholder={`Assign ${numberText(card.number)} to...`} labels={card.labels} chosen={card.assignee ? [card.assignee.id!] : []} nobody={card.assignee !== null} onChoose={(person) => assign(card, person)} />;
 }
 
 /** Choosing someone on the team, the same everywhere: you, then who fixed most like this, then everyone with how many they have open. */

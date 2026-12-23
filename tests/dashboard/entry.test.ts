@@ -19,6 +19,28 @@ test('passwords cannot be guessed by trying many', async () => {
   await t.app.close();
 });
 
+test('the limit also holds when many passwords are sent at once, and keeps nobody else out', async () => {
+  const t = await withPages();
+  const from = (address: string) => async (password: string) => (await t.server.request('http://pages.test/api/sign-in', {
+    method: 'POST', headers: { host: 'pages.test', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', 'x-forwarded-for': `made up, ${address}` }, body: JSON.stringify({ email: 'admin@example.com', password }),
+  }, { incoming: { socket: { remoteAddress: '127.0.0.1' } } })).status;
+  const stranger = from('203.0.113.9');
+  const answers = await Promise.all(Array.from({ length: 30 }, (_, i) => stranger(i === 29 ? 'a long password' : `guess ${i}`)));
+  assert.deepEqual([answers.filter((s) => s === 400).length, answers.filter((s) => s === 429).length], [10, 20]);
+  assert.equal(await from('203.0.113.10')('a long password'), 200);
+  await t.app.close();
+});
+
+test('nothing larger than it could need is read, whoever sends it', async () => {
+  const t = await withPages();
+  const large = t.browser();
+  assert.equal((await large.post('/sign-in', { email: 'a'.repeat(2_000_000), password: 'x' })).status, 413);
+  const chunks = new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(200_000).fill(97)); } });
+  const endless = await t.server.request('http://pages.test/api/sign-in', { method: 'POST', body: chunks, duplex: 'half', headers: { host: 'pages.test', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' } } as RequestInit);
+  assert.equal(endless.status, 413);
+  await t.app.close();
+});
+
 test('someone joins with a link, sees only their projects, and nobody else can tell which exist', async () => {
   const t = await withPages();
   const token = t.app.users.invite(t.p.tunde);
@@ -46,6 +68,10 @@ test('only the admin invites, and the link puts the new person on the team', asy
   await sam.post(`/links/${body.path.slice(6)}`, { name: 'Sam', email: 'sam@example.com', password: 'a long password' });
   assert.deepEqual([(await sam.get(t.base)).body.me, t.people.get(body.person.id)!.team], [{ id: body.person.id, name: 'Sam Adeleke', admin: false }, true]);
   assert.equal((await sam.post(`${t.base}/invite`, { name: 'Friend' })).status, 403);
+  // Asked for twice, it is the same person, until they have joined.
+  const first = (await t.admin.post(`${t.base}/invite`, { name: 'Zed' })).body.person.id;
+  assert.equal((await t.admin.post(`${t.base}/invite`, { name: ' zed ' })).body.person.id, first);
+  assert.match((await t.admin.post(`${t.base}/invite`, { name: 'Sam Adeleke' })).body.error, /on the team already/);
   await t.app.close();
 });
 

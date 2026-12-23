@@ -1,4 +1,4 @@
-// The issue board over HTTP. The board itself checks every change, so nothing is decided here.
+// The issue board over HTTP. The board itself checks every change.
 import { arr, bool, int, nullable, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import { Hono } from 'hono';
 import type { App } from '../app.ts';
@@ -11,15 +11,17 @@ import { body, changeBy, numberIn, Problem, type InProject } from './http.ts';
 import { LINKED_BY_TEAM, presenter } from './present.ts';
 
 const text = (maxLength: number) => str({ maxLength });
+/** Only what someone added or took away, so two people changing a list at the same time both get what they meant. */
+const SOME = obj({ add: opt(arr(text(100), { maxItems: 20 })), remove: opt(arr(text(100), { maxItems: 20 })) });
 const WAIT = obj({ kind: oneOf(['detail', 'approval', 'other']), what: text(200), who: opt(nullable(text(200))) });
 const PATCH = obj({
   /** The version the page showed. Leave out for changes that can't undo someone else's, such as assigning. */
   version: opt(int()),
-  title: opt(text(400)), description: opt(text(20_000)), labels: opt(arr(text(100), { maxItems: 20 })), urgent: opt(bool()),
-  assignee: opt(nullable(str())), helpers: opt(arr(str(), { maxItems: 20 })),
+  title: opt(text(400)), description: opt(text(20_000)), ticks: opt(arr(obj({ line: text(6000), done: bool() }), { maxItems: 50 })), labels: opt(SOME), urgent: opt(bool()),
+  assignee: opt(nullable(str())), helpers: opt(SOME),
   status: opt(oneOf(['new', 'resolved', 'closed'])), closeReason: opt(oneOf(['duplicate', 'withdrawn', 'not_an_issue', 'no_reply'])), duplicateOf: opt(int()), resolution: opt(text(2000)),
   approval: opt(oneOf(['none', 'approved'])),
-  details: opt(obj({ set: opt(arr(obj({ label: text(100), value: text(1000), team: opt(bool()), /** Its name until now, when it is being renamed. */ was: opt(str()) }))), remove: opt(arr(str())), confirm: opt(arr(str())) })),
+  details: opt(obj({ set: opt(arr(obj({ label: text(100), value: opt(text(1000)), team: opt(bool()), was: opt(str()) }))), remove: opt(arr(str())), confirm: opt(arr(str())) })),
   waiting: opt(obj({ add: opt(arr(WAIT)), end: opt(arr(str())) })),
 });
 const NEW = obj({
@@ -117,17 +119,12 @@ export function issueRoutes(app: App) {
     .patch('/issues/:number', body(PATCH), (c) => {
       const { board, change } = at(c);
       const number = numberIn(c, 'number');
-      const { version, details, ...rest } = c.req.valid('json');
+      const { version, labels, helpers, ...rest } = c.req.valid('json');
       const now = board.get(number);
       // Told apart from a refusal, because the page then shows both texts instead of an error.
       if (now && version !== undefined && now.version !== version) throw new Problem(412, 'Somebody changed this while you were writing.');
-      const patch: IssuePatch = { ...rest };
-      if (details) {
-        const before = now?.details ?? [];
-        const renamed = (details.set ?? []).flatMap((d) => (d.was !== undefined && !sameName(d.was, d.label) ? [d.was] : []));
-        for (const label of renamed) if ((details.set ?? []).some((d) => d.was === label && before.some((b) => sameName(b.label, d.label)))) throw new Problem(400, 'There is already a detail with that name.');
-        patch.details = { ...details, remove: [...(details.remove ?? []), ...renamed], set: (details.set ?? []).map(({ was, ...d }) => { const old = before.find((b) => sameName(b.label, was ?? d.label)); return { ...d, ...(old?.value === d.value.trim() && { from: old.from }) }; }) };
-      }
+      const changed = (list: string[] = [], { add = [], remove = [] }: { add?: string[]; remove?: string[] }) => [...list.filter((one) => !remove.some((r) => sameName(r, one))), ...add];
+      const patch: IssuePatch = { ...rest, ...(labels && { labels: changed(now?.labels, labels) }), ...(helpers && { helpers: [...new Set(changed(now?.helpers, helpers))] }) };
       const after = board.update(number, patch, change);
       // Nothing changed when it already was like that, and then there is nothing to take back.
       return c.json({ undo: after.version === now?.version ? null : board.log(number).at(-1)!.id });

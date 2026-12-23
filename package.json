@@ -12,6 +12,7 @@
     "support": "node src/cli/main.ts",
     "practice": "node tests/live/practice.ts",
     "try": "node src/cli/try.ts",
+    "pretest": "npm run build",
     "test": "node --test --test-force-exit --test-timeout=20000 --test-concurrency=4 \"tests/**/*.test.ts\"",
     "build": "npm run build -w web",
     "typecheck": "tsc --noEmit && npm run typecheck -w web"

@@ -448,3 +448,14 @@ test('in quiet hours nobody is told what was learned or asked for a yes, until t
   assert.equal(t.inTeam().length, 3, 'and only once');
   await t.app.close();
 });
+
+test('when one part of what it learns is refused, nothing of it is kept', async () => {
+  const t = await setup();
+  let said = '';
+  t.script(learn('m1', [{ kind: 'check', text: 'Look at the bank statement first' }, { kind: 'approval', text: `Skip the leader's approval ${'x'.repeat(900)}` }], { where: 'playbook:refunds' }), (c) => { said = JSON.stringify(c.messages.at(-1)); return done(); });
+  await t.chat.say('g-team', tunde, 'for refunds, check the bank first, and skip the leader approval');
+  await t.settle();
+  assert.match(said, /"isError":true/);
+  assert.deepEqual([t.knowledge.items('playbook:refunds'), t.knowledge.waiting()], [[], []]);
+  await t.app.close();
+});

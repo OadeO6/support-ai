@@ -104,6 +104,8 @@
   }
   * { border-color: var(--line-soft); }
   body { background: var(--back-app); color: var(--text-main); font-family: var(--font-sans); font-size: var(--text-sm); line-height: var(--text-sm--line-height); -webkit-font-smoothing: antialiased; }
+  /* What people write can be in a script that runs from right to left. Each text decides for itself. */
+  :where(p, h1, h2, h3, li, span, a, blockquote, textarea, input) { unicode-bidi: plaintext; }
   /* The design's lines are 1.4 thick at every size. */
   .lucide { stroke-width: 1.4px; flex-shrink: 0; }
   .lucide > * { vector-effect: non-scaling-stroke; }

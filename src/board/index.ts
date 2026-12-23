@@ -4,7 +4,7 @@ import type { Db, ModuleSchema } from '../shared/db.ts';
 import { forPeople, sameName, slugOf } from '../shared/names.ts';
 import { realClock, type Clock } from '../shared/time.ts';
 import type { Board, BoardEvent, Detail, Issue, IssueFile, IssuePatch, LogEntry, NewDetail, NewIssue, NewWait, Note, Wait } from './api.ts';
-import { fieldsOf, findDetail, findWaits, putBack, rewritten, waitKey, waitName } from './parts.ts';
+import { fieldsOf, findDetail, findWaits, putBack, rewritten, ticked, waitKey, waitName } from './parts.ts';
 
 export type * from './api.ts';
 export { findWaits, waitKey, waitName } from './parts.ts';
@@ -168,10 +168,12 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
   const writer = (change: Change) => (change.actor.kind === 'person' ? change.actor.personId : null);
 
   const setDetails = (issue: Issue, list: NewDetail[], change: Change, known: InUse) => {
-    for (const { label: given, value: raw, from, team } of list) {
-      const old = findDetail(issue, given);
-      const label = old?.label ?? spelled(given, known.details, MAX.label);
-      const value = raw.trim();
+    for (const { label: given, value: raw, from, team, was } of list) {
+      const old = findDetail(issue, was ?? given);
+      if (was !== undefined && !old) throw new Refused(`There is no detail "${was}" any more.`);
+      if (was !== undefined && ![undefined, old].includes(findDetail(issue, given))) throw new Refused('There is already a detail with that name.');
+      const label = old && was === undefined ? old.label : spelled(given, was !== undefined && sameName(was, given) ? () => [] : known.details, MAX.label);
+      const value = (raw ?? old?.value ?? '').trim();
       if (!value) throw new Refused(`"${label}" has no value. If it is still missing, note it as needed.`);
       if (value.length > MAX.value) throw new Refused(`"${label}" is too long for a detail. Put it in the description.`);
       const settledBy = old && (old.confirmedBy ?? old.by);
@@ -179,7 +181,7 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
         if (old.value !== value) throw new Refused(`${nameOf(settledBy)} ${old.confirmedBy ? 'confirmed' : 'set'} "${label}" as "${old.value}". If it may be wrong, ask the team.`);
         if (old.team && team === false) throw new Refused(`"${label}" is only for the team. Only they can change that.`);
       }
-      const detail: Detail = old?.value === value ? { ...old, team: team ?? old.team } : { label, value, from: from ?? null, by: writer(change), team: team ?? old?.team ?? false, confirmedBy: null, at: now() };
+      const detail: Detail = old?.value === value ? { ...old, label, team: team ?? old.team } : { label, value, from: from ?? null, by: writer(change), team: team ?? old?.team ?? false, confirmedBy: null, at: now() };
       issue.details = old ? issue.details.map((d) => (d === old ? detail : d)) : [...issue.details, detail];
       issue.waiting = issue.waiting.filter((w) => !(w.kind === 'detail' && sameName(w.what, label)));
     }
@@ -219,6 +221,7 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
       if (patch.description.length > MAX.description) throw new Refused('The description is too long. Say what the problem is, and leave the rest to the details and messages.');
       after.description = rewritten(before.description, patch.description, writer(change), nameOf);
     }
+    for (const { line, done } of patch.ticks ?? []) after.description = ticked(after.description, line, done);
     if (patch.labels !== undefined) {
       after.labels = patch.labels.map((l) => spelled(l, known.labels, MAX.label)).filter((l, i, all) => all.findIndex((other) => sameName(l, other)) === i);
       if (after.labels.length > MAX.labels) throw new Refused(`At most ${MAX.labels} labels, so they still mean something.`);

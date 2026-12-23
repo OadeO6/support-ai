@@ -26,7 +26,8 @@ export type Detail = {
   confirmedBy: string | null;
   at: string;
 };
-export type NewDetail = { label: string; value: string; from?: string | null; team?: boolean };
+/** For one that is there already, what is left out stays as it is. `was` is its name until now, when it gets another. */
+export type NewDetail = { label: string; value?: string; from?: string | null; team?: boolean; was?: string };
 
 /** Something the issue can't go on without. A 'detail' is a missing one, and ends when a detail with that label is given. */
 export type Wait = {
@@ -87,6 +88,8 @@ export type NewIssue = {
 export type IssuePatch = Partial<Pick<Issue, 'title' | 'labels' | 'submitter' | 'status' | 'closeReason' | 'duplicateOf' | 'assignee' | 'helpers' | 'approval' | 'urgent' | 'resolution'>> & {
   /** The whole text as it should read. Paragraphs that stay keep their writer. */
   description?: string;
+  /** Ticks lines of a checklist in it, named by their words, and leaves everything else as it is. */
+  ticks?: { line: string; done: boolean }[];
   details?: { set?: NewDetail[]; remove?: string[]; confirm?: string[] };
   /**
    * `end` names what is no longer awaited, and `approved` an approval that was given, both in the words of the wait. When the same

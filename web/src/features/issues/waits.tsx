@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useNameOf } from '@/features/project';
 import type { FullIssue, WaitShown } from '@/lib/api';
+import { sameName } from '@/lib/words';
 import { useAssignable, useChange } from './data';
 import { GiveDetail } from './details';
 import { SectionHead } from './section-head';
@@ -20,7 +21,7 @@ function WaitForm({ issue, onDone }: { issue: FullIssue; onDone: () => void }) {
   const [what, setWhat] = useState('');
   const [approval, setApproval] = useState(false);
   const people = [...(team.some((p) => p.id === issue.reporter.id) || !issue.reporter.id ? [] : [{ id: issue.reporter.id, name: issue.reporter.name }]), ...team];
-  const add = () => change.mutate({ number: issue.number, quiet: true, patch: { waiting: { add: [{ kind: approval ? 'approval' : 'other', what: what.trim(), who: people.find((p) => p.name.toLowerCase() === who.trim().toLowerCase())?.id ?? who.trim() }] } } }, { onSuccess: onDone });
+  const add = () => change.mutate({ number: issue.number, quiet: true, patch: { waiting: { add: [{ kind: approval ? 'approval' : 'other', what: what.trim(), who: people.find((p) => sameName(p.name, who))?.id ?? who.trim() }] } } }, { onSuccess: onDone });
   return (
     <form className="flex flex-col gap-3.5 p-4 max-md:px-5" onSubmit={(event) => { event.preventDefault(); add(); }}>
       <Field label="Waiting for">{(field) => <Input {...field} autoFocus required maxLength={100} list={names} placeholder="Someone, or words such as “the bank”" value={who} onChange={(e) => setWho(e.target.value)} />}</Field>

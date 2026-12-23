@@ -9,8 +9,8 @@ import { cn } from '@/lib/utils';
 import { numberText } from '@/lib/words';
 import { useAssign, useChange, type BoardData } from './data';
 import { CloseBox, ResolveBox } from './finish';
-import { IssueCard, isFinished } from './issue-card';
-import { sorted } from './order';
+import { IssueCard } from './issue-card';
+import { isFinished, sorted } from './order';
 import type { Display } from './use-view';
 
 /**
@@ -45,15 +45,16 @@ export function Board({ data, open, display, selected, linkTo, onNew, onOlder }:
   const drop = (card: Card, to: Status) => {
     if (card.status === to) return;
     if (to === 'resolved' || to === 'closed') setFinishing({ card, as: to });
+    else if (to === 'in_progress' && !card.assignee) { setDropped(card.number); setAssigning(card.number); }
     else if (isFinished(card)) change.mutate({ number: card.number, patch: { status: 'new', ...(to === 'new' && { assignee: null }) }, done: `${numberText(card.number)} is open again` });
-    else if (to === 'in_progress') { setDropped(card.number); setAssigning(card.number); }
-    else assign(card.number, null);
+    else assign(card, null);
   };
   const cards = (list: Card[]) => list.map((card) => (
     <IssueCard key={card.number} card={card} to={linkTo(card.number)} selected={selected === card.number} assigning={assigning === card.number} dropped={dropped === card.number}
       onAssigning={(now) => { setAssigning(now ? card.number : null); if (!now) setDropped(null); }} />
   ));
-  const held = open.filter((c) => c.number === dropped);
+  const held = [...open, ...data.resolved.issues, ...data.closed.issues].filter((c) => c.number === dropped);
+  const finished = (status: 'resolved' | 'closed') => cards(data[status].issues.filter((c) => c.number !== dropped));
   const column = (status: 'new' | 'in_progress') => [...(status === 'in_progress' ? held : []), ...sorted(open.filter((c) => c.status === status && c.number !== dropped), display.sort)];
 
   return (
@@ -64,12 +65,12 @@ export function Board({ data, open, display, selected, linkTo, onNew, onOlder }:
         {display.resolved && (
           <Column status="resolved" count={data.resolved.total} note={data.resolved.week > 0 ? `${data.resolved.week} this week` : undefined}
             more={data.resolved.issues.length < data.resolved.total && <Button variant="link" size="text" className="self-start px-1" onClick={() => onOlder('resolved')}>Show older</Button>}>
-            {cards(data.resolved.issues)}
+            {finished('resolved')}
           </Column>
         )}
         {closed ? (
           <Column status="closed" count={data.closed.total} more={data.closed.issues.length < data.closed.total && <Button variant="link" size="text" className="self-start px-1" onClick={() => onOlder('closed')}>Show older</Button>}>
-            {cards(data.closed.issues)}
+            {finished('closed')}
           </Column>
         ) : <Folded count={data.closed.total} onOpen={() => setShowClosed(true)} />}
       </div>

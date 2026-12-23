@@ -5,7 +5,9 @@ import { Box } from '@/components/box';
 import { Actions, Field } from '@/components/form';
 import { NotSaved } from '@/components/states';
 import { Textarea } from '@/components/ui/textarea';
+import { useProject } from '@/features/project';
 import type { Card } from '@/lib/api';
+import { useUnsent } from '@/lib/unsent';
 import { firstName, listed, lowerFirst, numberText } from '@/lib/words';
 import { useChange } from './data';
 import { IssueSearch } from './issue-search';
@@ -14,10 +16,11 @@ type Issue = Pick<Card, 'number' | 'title' | 'waiting' | 'reporter'>;
 
 /** Nothing has to be filled in. It says so when something is still awaited, because resolving ends that. */
 export function ResolveBox({ issue, onClose }: { issue: Issue; onClose: () => void }) {
-  const [fixed, setFixed] = useState('');
+  const { id } = useProject();
+  const [fixed, setFixed, forget] = useUnsent(`${id}/${issue.number}/fixed`, '');
   const change = useChange();
   const awaited = issue.waiting.map((w) => `${w.kind === 'detail' ? 'the ' : ''}${lowerFirst(w.what)}, from ${w.who.name}`);
-  const resolve = () => change.mutate({ number: issue.number, patch: { status: 'resolved', ...(fixed.trim() && { resolution: fixed.trim() }) }, done: `${numberText(issue.number)} resolved`, quiet: true }, { onSuccess: onClose });
+  const resolve = () => void change.mutateAsync({ number: issue.number, patch: { status: 'resolved', ...(fixed.trim() && { resolution: fixed.trim() }) }, done: `${numberText(issue.number)} resolved`, quiet: true }).then(() => { forget(); onClose(); }, () => {});
   return (
     <Box title={`Resolve ${numberText(issue.number)}`} open onClose={onClose}>
       <form className="flex flex-col gap-3.5" onSubmit={(event) => { event.preventDefault(); resolve(); }}>

@@ -1,5 +1,5 @@
-// The server tells what happened in the same words, so these two are its own.
-export { firstName, listed } from '../../../src/shared/names.ts';
+// The server tells what happened in the same words, and compares names the same way, so these are its own.
+export { firstName, listed, sameName } from '../../../src/shared/names.ts';
 
 /** '#042' */
 export const numberText = (n: number) => `#${String(n).padStart(3, '0')}`;

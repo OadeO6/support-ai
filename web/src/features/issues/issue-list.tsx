@@ -11,8 +11,8 @@ import { cn } from '@/lib/utils';
 import { numberText } from '@/lib/words';
 import type { BoardData } from './data';
 import { Labels, Urgent, Waiting } from './facts';
-import { Age, Assignee, CardLines, isFinished } from './issue-card';
-import { mainWait, sorted } from './order';
+import { Age, Assignee, CardLines } from './issue-card';
+import { byPerson, isFinished, mainWait, sorted } from './order';
 import type { Display } from './use-view';
 
 type LinkTo = (issue: number) => string;
@@ -70,15 +70,14 @@ export function IssueList({ data, open, display, selected, linkTo, onOlder }: { 
   const cards = sorted(open, display.sort);
   const finished = (['resolved', 'closed'] as const).filter((s) => display[s]);
   const byStatus = (['new', 'in_progress'] as const).map((status) => ({ status, cards: cards.filter((c) => c.status === status) })).filter((g) => g.cards.length > 0);
-  const byPerson = [...Map.groupBy(cards, (c) => c.assignee?.id ?? null)].map(([id, list]) => ({ id, who: list[0]!.assignee, cards: list }))
-    .sort((a, b) => Number(a.id !== null) - Number(b.id !== null) || b.cards.length - a.cards.length);
+  const people = byPerson(cards);
   const late = (list: Card[]) => { const n = list.filter((c) => mainWait(c)?.late).length; return n > 0 ? <span className="text-meta text-late">{n} late</span> : undefined; };
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {display.group === 'status' ? byStatus.map(({ status, cards: list }) => (
         <Group key={status} mark={<StatusMark status={status} />} title={STATUS[status]} count={list.length} note={status === 'new' ? <span className="text-meta text-faint">Nobody has these yet</span> : undefined}><Rows cards={list} linkTo={linkTo} selected={selected} /></Group>
-      )) : byPerson.map(({ id, who, cards: list }) => (
-        <Group key={id ?? 'nobody'} mark={who ? <Face name={who.name} /> : <NoFace />} title={who ? nameOf(who) : 'Nobody'} count={list.length} note={late(list)} folded={byPerson.length > 3 && id !== me.id}><Rows cards={list} linkTo={linkTo} selected={selected} /></Group>
+      )) : people.map(({ who, cards: list }) => (
+        <Group key={who?.id ?? 'nobody'} mark={who ? <Face name={who.name} /> : <NoFace />} title={who ? nameOf(who) : 'Nobody'} count={list.length} note={late(list)} folded={people.length > 3 && who?.id !== me.id}><Rows cards={list} linkTo={linkTo} selected={selected} /></Group>
       ))}
       {finished.map((status: Extract<Status, 'resolved' | 'closed'>) => data[status].total > 0 && (
         <Group key={status} mark={<StatusMark status={status} />} title={STATUS[status]} count={data[status].total}>

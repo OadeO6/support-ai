@@ -14,6 +14,7 @@ import { DisplayMenu } from './display-menu';
 import { FilterBar, FilterMenu } from './filter-menu';
 import { IssueFrame } from './issue-frame';
 import { IssueList } from './issue-list';
+import { inView } from './order';
 import { useDisplay, useView, type View } from './use-view';
 import { WaitingList } from './waiting-list';
 
@@ -46,7 +47,7 @@ export function IssuesPage() {
   // A link to an issue beside the board opens it in full where there is no beside.
   useEffect(() => { if (phone && view.open) void navigate(`/p/${id}/issues/${view.open}${search}`, { replace: true }); }, [phone, view.open, id, search, navigate]);
 
-  const open = data?.open.filter((c) => (view.view === 'mine' ? c.assignee?.id === me.id || c.helpers.some((h) => h.id === me.id) : view.view === 'waiting' ? c.waiting.length > 0 : true)) ?? [];
+  const open = data ? inView(data.open, view.view, me.id) : [];
   const nothing = data && data.counts.open + data.resolved.total + data.closed.total === 0;
   const onOlder = (which: 'resolved' | 'closed') => setOlder((now) => ({ ...now, [which]: (data?.[which].issues.length ?? 0) + MORE }));
 

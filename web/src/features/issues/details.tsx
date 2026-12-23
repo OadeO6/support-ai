@@ -12,7 +12,7 @@ import { useNow } from '@/hooks/use-now';
 import type { DetailShown, FullIssue, WaitShown } from '@/lib/api';
 import { dayInWords, moment } from '@/lib/time';
 import { cn } from '@/lib/utils';
-import { firstName } from '@/lib/words';
+import { firstName, sameName } from '@/lib/words';
 import { useChange, useChoices } from './data';
 import { SectionHead } from './section-head';
 
@@ -30,19 +30,21 @@ function Source({ detail, short }: { detail: DetailShown; short: boolean }) {
 function DetailForm({ issue, detail, name: given = '', fixedName = false, onDone }: { issue: FullIssue; detail?: DetailShown; name?: string; fixedName?: boolean; onDone: () => void }) {
   const nameOf = useNameOf();
   const change = useChange();
-  const [name, setName] = useState(detail?.label ?? given);
-  const [value, setValue] = useState(detail?.value ?? '');
-  const [team, setTeam] = useState(detail?.team ?? false);
+  // Null until someone changes it here. Only that is sent, so nothing somebody else corrected meanwhile is put back.
+  const [own, setOwn] = useState<{ name: string | null; value: string | null; team: boolean | null }>({ name: null, value: null, team: null });
+  const [before] = useState(detail?.value);
+  const [name, value, team] = [own.name ?? detail?.label ?? given, own.value ?? detail?.value ?? '', own.team ?? detail?.team ?? false];
   const asking = !detail && !fixedName && value.trim() === '';
   const run = (patch: Parameters<typeof change.mutate>[0]['patch'], done?: string) => change.mutate({ number: issue.number, patch, quiet: true, ...(done && { done }) }, { onSuccess: onDone });
-  const save = () => (asking ? run({ waiting: { add: [{ kind: 'detail', what: name.trim() }] } }) : run({ details: { set: [{ label: name.trim(), value: value.trim(), team, ...(detail && { was: detail.label }) }] } }));
+  const save = () => (asking ? run({ waiting: { add: [{ kind: 'detail', what: name.trim() }] } }) : run({ details: { set: [{ label: name.trim(), ...(own.value !== null && { value: value.trim() }), ...(own.team !== null && { team }), ...(detail && name.trim() !== detail.label && { was: detail.label }) }] } }));
   return (
     <form className="flex flex-col gap-3.5 p-4 max-md:px-5" onSubmit={(event) => { event.preventDefault(); save(); }}>
-      <Field label="Name">{(field) => <Input {...field} required maxLength={40} readOnly={fixedName} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-      <Field label="What it says" {...(asking && { help: 'Leave it empty to ask for it. The issue then waits for it.' })}>{(field) => <Input {...field} autoFocus required={!asking} maxLength={500} value={value} onChange={(e) => setValue(e.target.value)} />}</Field>
+      <Field label="Name">{(field) => <Input {...field} required maxLength={40} readOnly={fixedName} value={name} onChange={(e) => setOwn({ ...own, name: e.target.value })} />}</Field>
+      <Field label="What it says" {...(asking && { help: 'Leave it empty to ask for it. The issue then waits for it.' })}>{(field) => <Input {...field} autoFocus required={!asking} maxLength={500} value={value} onChange={(e) => setOwn({ ...own, value: e.target.value })} />}</Field>
+      {detail && own.value !== null && detail.value !== before && <p role="status" className="text-meta text-muted-foreground">Somebody changed this while you were writing. It now says “{detail.value}”.</p>}
       {detail?.confirmedBy ? <p className="flex items-center gap-1.5 text-meta text-muted-foreground"><Check className="size-3.5" />{nameOf(detail.confirmedBy)} confirmed this</p>
         : detail && value === detail.value && <Button type="button" variant="link" size="text" className="self-start" onClick={() => run({ details: { confirm: [detail.label] } })}><Check />Confirm that this is right</Button>}
-      {!asking && <Toggle label="Only for the team" help="The assistant never says it in a chat" checked={team} onCheckedChange={setTeam} />}
+      {!asking && <Toggle label="Only for the team" help="The assistant never says it in a chat" checked={team} onCheckedChange={(on) => setOwn({ ...own, team: on })} />}
       {change.error && <NotSaved>{change.error.message}</NotSaved>}
       <div className="flex items-center justify-end gap-2 border-t pt-3.5">
         {detail && <Button type="button" variant="ghost" className="mr-auto" onClick={() => run({ details: { remove: [detail.label] } }, `“${detail.label}” removed`)}>Remove</Button>}
@@ -63,13 +65,13 @@ function AddDetail({ issue, trigger }: { issue: FullIssue; trigger: ReactElement
   const [search, setSearch] = useState('');
   const { data } = useChoices();
   const typed = search.trim();
-  const known = (data?.detailLabels ?? []).filter(({ label }) => !issue.details.some((d) => d.label === label) && !issue.waiting.some((w) => w.what === label));
+  const known = (data?.detailLabels ?? []).filter(({ label }) => !issue.details.some((d) => sameName(d.label, label)) && !issue.waiting.some((w) => sameName(w.what, label)));
   return (
     <Pop title="Add a detail" align="end" trigger={trigger} onOpenChange={() => { setName(null); setSearch(''); }}>
       {(close) => (name !== null ? <DetailForm issue={issue} name={name} onDone={close} /> : (
         <SearchMenu placeholder="Name of the detail" search={search} onSearch={setSearch} filter={(value, words) => (value.startsWith('new ') ? 1 : contains(value, words))}>
           {known.length > 0 && <CommandGroup heading="Used before">{known.map(({ label, issues }) => <CommandItem key={label} value={label} onSelect={() => setName(label)}><span className="truncate">{label}</span><span className="ml-auto text-meta text-faint">{issues} {issues === 1 ? 'issue' : 'issues'}</span></CommandItem>)}</CommandGroup>}
-          {typed && !known.some((k) => k.label.toLowerCase() === typed.toLowerCase()) && <CommandGroup><CommandItem value={`new ${typed}`} onSelect={() => setName(typed)}><Plus />New detail called “{typed}”</CommandItem></CommandGroup>}
+          {typed && !known.some((k) => sameName(k.label, typed)) && <CommandGroup><CommandItem value={`new ${typed}`} onSelect={() => setName(typed)}><Plus />New detail called “{typed}”</CommandItem></CommandGroup>}
           {!typed && known.length === 0 && <p className="px-2.5 py-2 text-sm text-muted-foreground">Type a name, such as “Order number”</p>}
         </SearchMenu>
       ))}

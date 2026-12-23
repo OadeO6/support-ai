@@ -1,9 +1,10 @@
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { InferRequestType } from 'hono/client';
 import { useNameOf, useProject } from '@/features/project';
-import { api, ask, Failed, send, type Who } from '@/lib/api';
+import { api, ask, Failed, send, type Card, type Who } from '@/lib/api';
 import { say } from '@/lib/say';
 import { firstName, lowerFirst, numberText } from '@/lib/words';
+import { isFinished } from './order';
 import type { FilterName } from './use-view';
 
 const project = api.projects[':project'];
@@ -66,21 +67,22 @@ export function useChange() {
       if (done && entry !== null) say(done, { label: 'Undo', onClick: () => undo.mutate({ number, entry }) });
       await refresh(number);
     },
-    onError: (error, { quiet }) => { if (!quiet) sayWhy(error); },
+    // The page may already show it as done, so what is true is asked for again.
+    onError: (error, { number, quiet }) => { void refresh(number); if (!quiet) sayWhy(error); },
   });
 }
-/** Gives an issue to someone, or takes it from whoever has it. The line at the bottom says who, so a slip is noticed in time. */
+/** Gives an issue to someone, or takes it from whoever has it. A finished one is opened again. The line at the bottom says who, so a slip is noticed in time. */
 export function useAssign() {
   const { id } = useProject();
   const client = useQueryClient();
-  const refresh = useRefresh();
   const change = useChange();
   const nameOf = useNameOf();
-  return (number: number, person: Who | null) => {
+  return (card: Pick<Card, 'number' | 'status'>, person: Who | null) => {
+    const { number } = card;
     // Shown before the server has answered, so a card that was dropped doesn't jump back for a moment.
     client.setQueriesData<BoardData>({ queryKey: ['project', id, 'board', 'cards'] }, (data) => data && { ...data, open: data.open.map((c) => (c.number === number ? { ...c, assignee: person, status: person ? 'in_progress' : 'new' } : c)) });
     const name = person && firstName({ name: nameOf(person) });
-    change.mutate({ number, patch: { assignee: person?.id ?? null }, done: name ? `${numberText(number)} assigned to ${name === 'You' ? lowerFirst(name) : name}` : `Nobody has ${numberText(number)} now` }, { onError: () => void refresh(number) });
+    change.mutate({ number, patch: { assignee: person?.id ?? null, ...(person && isFinished(card) && { status: 'new' }) }, done: name ? `${numberText(number)} assigned to ${name === 'You' ? lowerFirst(name) : name}` : `Nobody has ${numberText(number)} now` });
   };
 }
 export function useUndo() {
@@ -97,7 +99,14 @@ export function useAddFiles() {
   const { id } = useProject();
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: async ({ number, files }: { number: number; files: File[] }) => { for (const file of files) { const form = new FormData(); form.set('file', file); await send(`/projects/${id}/issues/${number}/files`, form); } },
+    mutationFn: async ({ number, files }: { number: number; files: File[] }) => {
+      const refused: string[] = [];
+      for (const file of files) {
+        const form = new FormData(); form.set('file', file);
+        await send(`/projects/${id}/issues/${number}/files`, form).catch((error) => { refused.push(`“${file.name}” was not added. ${error instanceof Failed ? error.message : ''}`.trim()); });
+      }
+      if (refused.length > 0) throw new Failed(400, refused.join(' '));
+    },
     onSettled: (_, __, { number }) => refresh(number), onError: sayWhy,
   });
 }

@@ -299,6 +299,7 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
 
     items: (place) => rowsOf(place).map(toItem),
     item: (id) => { const row = rowById(id); return row && toItem(row); },
+    whole: (work) => db.transaction(work)(),
     remember(place, { add = [], close = [] }, change, { proposed = false, observed = false, replaces = [] } = {}) {
       if (!change.source) throw new Refused('Every memory item needs a source.');
       if (locked(place)) throw new Refused('The admin has locked this, so it can only be changed by them. Tell them what you would change.');

@@ -1,5 +1,6 @@
 // Getting in: signing in, one-time links, and the list of projects.
 import { obj, opt, str } from '@earendil-works/pi-schema';
+import type { HttpBindings } from '@hono/node-server';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { App } from '../app.ts';
@@ -10,19 +11,26 @@ const COOKIE = 'support_session';
 const TRIES = 10;
 const WITHIN = 15 * 60_000;
 
-/** Counts wrong passwords for one email, so they can't be guessed by trying many. Kept in memory: a restart forgives everyone. */
+/**
+ * Counts passwords tried for one email from one place, so they can't be guessed by trying many, and a stranger can't keep
+ * the owner out. A try counts before it is checked, because many can be sent at once. A restart forgives everyone.
+ */
 function guesses(now: () => number) {
-  const wrong = new Map<string, number[]>();
+  const tried = new Map<string, number[]>();
   return {
-    check(email: string) {
-      if ((wrong.get(email) ?? []).filter((at) => at > now() - WITHIN).length >= TRIES) throw new Problem(429, 'Too many wrong passwords. Wait 15 minutes, or ask for a new link.');
+    start(key: string) {
+      const recent = (tried.get(key) ?? []).filter((at) => at > now() - WITHIN);
+      if (recent.length >= TRIES) throw new Problem(429, 'Too many wrong passwords. Wait 15 minutes, or ask for a new link.');
+      for (const [old, times] of tried) if (times.every((at) => at <= now() - WITHIN)) tried.delete(old);
+      tried.set(key, [...recent, now()]);
     },
-    failed(email: string) {
-      for (const [key, times] of wrong) if (times.every((at) => at <= now() - WITHIN)) wrong.delete(key);
-      wrong.set(email, [...(wrong.get(email) ?? []), now()].slice(-TRIES));
-    },
-    passed: (email: string) => { wrong.delete(email); },
+    passed: (key: string) => { tried.delete(key); },
   };
+}
+/** Where a request comes from. A proxy on this computer adds the address it heard from at the end; from anywhere else that could be made up. */
+function addressOf(c: Context): string {
+  const own = (c.env as Partial<HttpBindings> | undefined)?.incoming?.socket.remoteAddress ?? '';
+  return (/^(::1|(::ffff:)?127\.)/.test(own) && c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim()) || own;
 }
 
 export function session(app: App) {
@@ -58,10 +66,10 @@ export function entryRoutes(app: App, sessions: Session) {
   return new Hono<SignedIn>()
     .post('/sign-in', body(obj({ email: str({ maxLength: 200 }), password: str({ maxLength: 1000 }) })), async (c) => {
       const { email, password } = c.req.valid('json');
-      const key = email.trim().toLowerCase();
-      tries.check(key);
+      const key = `${email.trim().toLowerCase()} ${addressOf(c)}`;
+      tries.start(key);
       const found = await app.users.signIn(email, password);
-      if (!found) { tries.failed(key); throw new Problem(400, "That email and password don't go together."); }
+      if (!found) throw new Problem(400, "That email and password don't go together.");
       tries.passed(key);
       sessions.start(c, found.token);
       return c.json({ ok: true });

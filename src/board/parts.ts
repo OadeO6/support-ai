@@ -36,6 +36,15 @@ export function rewritten(before: Written[], text: string, by: string | null, na
   });
 }
 
+/** One line of a checklist ticked or not. Who wrote it stays. */
+export function ticked(written: Written[], line: string, done: boolean): Written[] {
+  const same = written.filter((w) => isTick(w.text) && plainly(w.text) === plainly(line));
+  if (same.length === 0) throw new Refused('Somebody changed that line meanwhile, so it was not ticked.');
+  const is = (w: Written) => w.text.match(TICK)![2] !== ' ';
+  const one = same.find((w) => is(w) !== done);
+  return written.map((w) => (w === one ? { ...w, text: w.text.replace(/\[( |x|X)\]/, done ? '[x]' : '[ ]') } : w));
+}
+
 export const findDetail = (issue: Pick<Issue, 'details'>, label: string): Detail | undefined => issue.details.find((d) => sameName(d.label, label));
 type WaitName = Pick<Wait, 'kind' | 'what' | 'who'>;
 /** A missing detail is one thing, whoever gives it. Anything else is awaited from someone, so the same words can stand for two people. */
