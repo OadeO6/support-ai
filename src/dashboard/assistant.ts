@@ -25,9 +25,11 @@ export type Said = {
   /** Something it may only learn with a yes. */
   asks: { id: string } | null;
   /** The admin's own words that it quotes, and where they are. */
-  quotes: { text: string; where: string }[];
+  quotes: { text: string; where: string; /** They say something else by now. */ changed: boolean }[];
   /** This message showed the draft. The last one that did holds the draft as it is now, the others what it was. */
   draft: 'now' | 'before' | null;
+  /** What the admin did with the draft that was shown here. */
+  decided: { accepted: boolean; changes: number } | null;
 };
 export type DraftShown = { stamp: string; changes: (TextChange & { title: string })[]; assumed: string[]; clashes: { title: string; hand: string[]; draft: string[] }[] };
 
@@ -75,15 +77,24 @@ function conversation(app: App, project: Project) {
       const messages = app.interfaces.history(project.id, chat.id, { limit: PAGE + 1, ...(before && { before }) });
       const older = messages.length > PAGE;
       if (older) messages.shift();
-      const words = knowledge.words();
-      const known = [...words.paragraphs, ...words.rules].map((w) => ({ text: plainly(w.text), where: docTitle(w.path, nameOf).replace(': ', ', ') }));
+      // Also the older versions, or an answer from last week would lose where its words stood as soon as they change.
+      const known = knowledge.everWritten().map((w) => ({ text: plainly(w.text), where: docTitle(w.path, nameOf).replace(': ', ', '), changed: !w.still }));
       /** Each message it sent, with the run that sent it. What came before goes above the first, and what came of it below the last. */
       const sent = new Map<string, { run: Run; first: boolean; last: boolean; drafted: boolean }>();
       for (const run of app.engine.runs(project.id, chat.id, 100)) {
         const sends = run.steps.flatMap((s) => { const id = ['send_message', 'show_draft'].includes(s.tool) && !s.refused ? s.result.match(/^Sent as (m\d+)/)?.[1] : undefined; return id ? [{ id, drafted: s.tool === 'show_draft' }] : []; });
         sends.forEach(({ id, drafted }, i) => sent.set(id, { run, drafted, first: i === 0, last: i === sends.length - 1 }));
       }
-      const lastShown = Object.keys(knowledge.draft()?.docs ?? {}).length > 0 ? [...sent].filter(([, by]) => by.drafted).map(([id]) => id).sort((a, b) => Number(b.slice(1)) - Number(a.slice(1)))[0] : undefined;
+      const shown = [...sent].filter(([, by]) => by.drafted).map(([id]) => id).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+      const lastShown = Object.keys(knowledge.draft()?.docs ?? {}).length > 0 ? shown.at(-1) : undefined;
+      const decisions = knowledge.decisions();
+      /** The first decision after it was shown there, unless a newer draft was shown before that. */
+      const decided = (m: Message): Said['decided'] => {
+        const next = shown[shown.indexOf(m.id) + 1];
+        const until = next && app.interfaces.message(project.id, next)?.at;
+        const found = m.id === lastShown ? undefined : decisions.find((d) => d.at >= m.at && (!until || d.at < until));
+        return found ? { accepted: found.accepted, changes: found.changes } : null;
+      };
       return { older, messages: messages.map((m: Message): Said => {
         const by = sent.get(m.id);
         const items = app.engine.learnedIn(project.id, m.id);
@@ -93,7 +104,7 @@ function conversation(app: App, project: Project) {
           id: m.id, at: m.at, mine: m.from !== null, text: m.text.replace(/@([pc]\d+)/g, (_, id: string) => show.who(id).name), files: m.files.map(({ id, name, mime }) => ({ id, name, mime })),
           looked: by?.first ? lookedAt(by.run.steps.filter((s) => !s.refused), names) : [], changed: by?.last ? changed(by.run) : [], noted: [...new Set(learned)].flatMap(noted),
           asks: waiting ? { id: waiting } : null, quotes: m.from ? [] : quotesIn(m.text).flatMap((text) => known.find((w) => w.text === text || (text.length > 30 && w.text.includes(text))) ?? []),
-          draft: by?.drafted ? (m.id === lastShown ? 'now' : 'before') : null,
+          draft: by?.drafted ? (m.id === lastShown ? 'now' : 'before') : null, decided: by?.drafted ? decided(m) : null,
         };
       }) };
     },
@@ -124,6 +135,11 @@ export function assistantRoutes(app: App) {
       const talk = conversation(app, project);
       const { state, step } = app.engine.work(chat);
       return c.json({ ...talk.said(chat, c.req.query('before')), state, doing: step && told(step, talk.names)[0], live: app.interfaces.live(chat) });
+    })
+    .get('/assistant/search', (c) => {
+      const { project, chat } = at(c);
+      const found = app.interfaces.search(project.id, (c.req.query('text') ?? '').slice(0, 200), { limit: 20, interfaceId: chat.id });
+      return c.json(found.map((m) => ({ id: m.id, at: m.at, mine: m.from !== null, text: plainly(m.text) })));
     })
     .post('/assistant', async (c) => {
       const { project, me } = at(c);
@@ -159,8 +175,10 @@ export function assistantRoutes(app: App) {
       const { knowledge, change } = at(c);
       const { path, index, stamp: seen } = c.req.valid('json');
       knowledge.leaveOut(path, index, change, seen);
-      return c.json({ ok: true });
+      return c.json({ stamp: knowledge.draft()!.stamp });
     })
+    /** The change that was just left out goes back in. */
+    .post('/draft/put-back', body(obj({ stamp })), (c) => { const { knowledge, change } = at(c); knowledge.putBack(change, c.req.valid('json').stamp); return c.json({ ok: true }); })
     .post('/draft/discard', body(obj({ stamp })), (c) => {
       const { knowledge, change } = at(c);
       if (knowledge.draft()?.stamp !== c.req.valid('json').stamp) throw new Problem(412, 'The draft has changed since this was shown.');

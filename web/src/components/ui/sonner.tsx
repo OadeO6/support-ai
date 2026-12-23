@@ -7,8 +7,9 @@ function Toaster(props: ToasterProps) {
       position="bottom-center"
       duration={10_000}
       visibleToasts={1}
-      // Above the box for a note at the bottom of a phone.
-      mobileOffset={{ bottom: 84, left: 0, right: 0 }}
+      // Above whatever stands at the bottom, which `above` measures. On a phone without that, above the bar with the pages.
+      offset={{ bottom: "var(--say-above, 24px)" }}
+      mobileOffset={{ bottom: "var(--say-above, 84px)", left: 0, right: 0 }}
       // Below menus and boxes, or on a phone it lies on their last button.
       style={{ zIndex: 40, fontFamily: "inherit" }}
       toastOptions={{

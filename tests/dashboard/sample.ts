@@ -86,7 +86,7 @@ export async function sample(kind: 'usual' | 'busy' | 'empty' = 'usual') {
     await asks('Work out a change');
     await answers('What should happen after 22:00, and how often may I ask?');
     time += MINUTE;
-    await asks('Yes. Tunde is on duty after 10. Only if someone is really stuck, the rest can wait till morning.');
+    await asks('Tunde is on duty after 10. Only if someone is really stuck, the rest can wait till morning.');
     await answers('Then I ask Tunde at night, twice at most. Everyone else waits until 7 and is told so. I added one rule as well, so nobody who is locked out is left without an answer.', [step('draft_instructions', {})]);
     knowledge.saveDraft({
       docs: {

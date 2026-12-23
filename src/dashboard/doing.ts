@@ -23,7 +23,7 @@ export function told({ tool, args }: Step, names: Names): Told {
   switch (tool) {
     case 'open': return opening(String(id), names);
     case 'search': return [`Searching for “${text}”`, `Searched for “${text}”`];
-    case 'my_records': { const of = chat ? ` of ${names.chat(chat) ?? chat}` : about && /^#?\d+$/.test(about) ? ` of #${about.replace('#', '').padStart(3, '0')}` : ''; return [`Reading its own records${of}`, `Read its own records${of}`]; }
+    case 'my_records': { const what = chat ? `in ${names.chat(chat) ?? chat}` : about && /^#?\d+$/.test(about) ? `about #${about.replace('#', '').padStart(3, '0')}` : 'before'; return [`Reading what it did ${what}`, `Read what it did ${what}`]; }
     case 'read_skill': return ['Reading how to do this well'];
     case 'draft_instructions': case 'show_draft': return ['Writing a draft'];
     case 'create_issue': return ['Opening an issue'];

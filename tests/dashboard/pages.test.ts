@@ -370,12 +370,39 @@ describe('the pages', { skip, concurrency: 3 }, () => {
     const draft = page.getByRole('region', { name: 'Draft', exact: true });
     await draft.getByRole('region', { name: 'Support group, rule set' }).getByRole('button', { name: 'Leave out' }).click();
     await draft.getByRole('heading', { name: 'Draft, 1 change' }).waitFor();
+    await page.locator('[data-sonner-toast]', { hasText: 'Left out' }).getByRole('button', { name: 'Undo' }).click();
+    await draft.getByRole('heading', { name: 'Draft, 2 changes' }).waitFor();
+    await draft.getByRole('region', { name: 'Support group, rule set' }).getByRole('button', { name: 'Leave out' }).click();
+    await draft.getByRole('heading', { name: 'Draft, 1 change' }).waitFor();
     await draft.getByRole('button', { name: 'Discard' }).click();
     await draft.getByRole('button', { name: 'Keep it' }).click();
     await draft.getByRole('button', { name: 'Accept' }).click();
     await page.getByText('Accepted. It works this way from now on.').waitFor();
     assert.match(knowledge.read('interfaces/support-group/instructions.md')!, /or Tunde between 22:00 and 7:00/);
     assert.equal(knowledge.read('interfaces/support-group/rules.md'), undefined);
+    await page.getByText('You accepted 1 change', { exact: true }).waitFor();
+    // What it quoted keeps its place, although the words have changed.
+    await page.getByRole('blockquote').getByText('Support group, instruction set, as it was then').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Work out a change' }).count(), 0);
+  });
+
+  test('the assistant beside another page, and finding something that was said', async (test) => {
+    const { page } = await open(test);
+    await card(page, 'Stuck at the gate').waitFor();
+    await page.getByRole('button', { name: 'The assistant beside this page' }).click();
+    const panel = page.getByRole('complementary', { name: 'Assistant' });
+    await page.keyboard.type('Half a question');
+    assert.equal(await panel.getByRole('textbox', { name: 'Message to the assistant' }).inputValue(), 'Half a question', 'the box has the cursor');
+    await panel.getByRole('button', { name: 'Review the draft' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await panel.getByRole('link', { name: 'Open in full' }).click();
+    await panel.waitFor({ state: 'detached' });
+    assert.equal(await page.getByRole('textbox', { name: 'Message to the assistant' }).inputValue(), 'Half a question');
+    await page.getByRole('button', { name: 'Search in this conversation' }).click();
+    await page.keyboard.type('forwarded picture');
+    await page.getByRole('option', { name: /forwarded picture/ }).first().waitFor();
+    await page.keyboard.press('Enter');
+    await until(async () => /forwarded picture/.test(String(await page.evaluate('document.activeElement.textContent'))), 'it did not go to the message');
   });
 
   test('the assistant belongs to the admin: a team member has no such page and no bar for it', async (test) => {

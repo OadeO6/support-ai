@@ -55,8 +55,8 @@ test('only the admin can read it, write in it, or touch the draft', async () => 
   const form = new FormData(); form.set('text', 'hello');
   assert.equal((await member.get(t.url)).status, 403);
   assert.equal((await member.send('POST', t.url, form)).status, 403);
-  for (const path of ['assistant/files/f1', 'draft']) assert.equal((await member.get(`${t.base}/${path}`)).status, 403);
-  for (const path of ['assistant/learned/k1/undo', 'draft/accept', 'draft/discard', 'draft/leave-out']) assert.equal((await member.post(`${t.base}/${path}`, { stamp: 'x', path: 'x', index: 0 })).status, 403);
+  for (const path of ['assistant/files/f1', 'assistant/search?text=x', 'draft']) assert.equal((await member.get(`${t.base}/${path}`)).status, 403);
+  for (const path of ['assistant/learned/k1/undo', 'draft/accept', 'draft/discard', 'draft/leave-out', 'draft/put-back']) assert.equal((await member.post(`${t.base}/${path}`, { stamp: 'x', path: 'x', index: 0 })).status, 403);
 
   const own = await t.admin.send('GET', `${t.url}/files/f1`);
   assert.deepEqual([own.status, await own.text(), own.headers.get('content-disposition')?.startsWith('attachment')], [200, 'secret', true]);
@@ -98,7 +98,10 @@ test('the draft: each change where it belongs, one left out, and accepted only a
   assert.deepEqual(draft.assumed, ['Locked out means they have nowhere to sleep.']);
   assert.equal((await t.admin.get(t.base)).body.draft, 2);
 
-  assert.equal((await t.admin.post(`${t.base}/draft/leave-out`, { stamp: draft.stamp, path: 'interfaces/team-group/rules.md', index: 0 })).status, 200);
+  const leaveOut = async (stamp: string) => (await t.admin.post(`${t.base}/draft/leave-out`, { stamp, path: 'interfaces/team-group/rules.md', index: 0 })).body.stamp as string;
+  assert.equal((await t.admin.post(`${t.base}/draft/put-back`, { stamp: await leaveOut(draft.stamp) })).status, 200);
+  assert.deepEqual((await t.admin.get(`${t.base}/draft`)).body.draft, draft, 'exactly as it was');
+  await leaveOut(draft.stamp);
   assert.equal((await t.admin.post(`${t.base}/draft/accept`, { stamp: draft.stamp })).status, 409, 'it is no longer what was shown');
   const now = (await t.admin.get(`${t.base}/draft`)).body.draft;
   assert.equal(now.changes.length, 1);
@@ -106,7 +109,7 @@ test('the draft: each change where it belongs, one left out, and accepted only a
   assert.match(t.knowledge.read('interfaces/support-group/rules.md')!, /Never leave someone who is locked out/);
   assert.equal(t.knowledge.read('interfaces/team-group/rules.md'), undefined);
   assert.equal((await t.admin.get(`${t.base}/draft`)).body.draft, null);
-  assert.deepEqual((await t.talk()).messages.map((m) => m.draft), [null, 'before', null]);
+  assert.deepEqual((await t.talk()).messages.map((m) => [m.draft, m.decided]), [[null, null], ['before', { accepted: true, changes: 1 }], [null, null]]);
   await t.app.close();
 });
 

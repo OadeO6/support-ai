@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { useProject } from '@/features/project';
 import { useShell } from '@/features/shell/shell';
 import { usePhone } from '@/hooks/use-phone';
+import { beside } from '@/lib/beside';
 import { cn } from '@/lib/utils';
 import { Board } from './board';
 import { THIS_WEEK, useBoard } from './data';
@@ -22,13 +23,6 @@ const VIEWS: Record<View, { words: string; empty: string }> = {
   open: { words: 'Open', empty: 'Nothing is open' }, mine: { words: 'Mine', empty: 'You have no open issues' }, waiting: { words: 'Waiting', empty: 'Nothing is waiting for anyone' },
 };
 const MORE = 20;
-
-/** Takes the focus when it opens, so the keyboard goes on inside it, and gives it back when it closes. */
-const beside = (panel: HTMLElement | null) => {
-  const opener = document.activeElement;
-  panel?.focus({ preventScroll: true });
-  return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true }); };
-};
 
 export function IssuesPage() {
   const { id, me, connected } = useProject();

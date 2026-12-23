@@ -36,6 +36,8 @@ export const knowledgeSchema: ModuleSchema = {
     ALTER TABLE drafts ADD COLUMN leftOut TEXT NOT NULL DEFAULT '[]';
   `, `
     CREATE TABLE marks (project TEXT NOT NULL, n INTEGER NOT NULL, path TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY (project, n), UNIQUE (project, path, text));
+  `, `
+    CREATE TABLE draft_decisions (id INTEGER PRIMARY KEY, project TEXT NOT NULL, at TEXT NOT NULL, accepted INTEGER NOT NULL, changes INTEGER NOT NULL);
   `],
 };
 
@@ -83,6 +85,12 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
   /** What the admin sees: the draft, and what is in effect now where it would change something. */
   const picture = ({ docs, assumed, clashes }: Pick<Draft, 'docs' | 'assumed' | 'clashes'>): string => JSON.stringify({ docs: Object.fromEntries(Object.keys(docs).sort().map((path) => [path, docs[path]])), assumed, clashes, over: Object.fromEntries(Object.keys(docs).sort().map((path) => [path, read(path) ?? ''])) });
 
+  /** The draft is over, one way or the other. The conversation goes on saying which. */
+  const decided = (accepted: boolean) => {
+    const changes = self.draftChanges().length;
+    if (changes > 0) db.prepare('INSERT INTO draft_decisions (project, at, accepted, changes) VALUES (?, ?, ?, ?)').run(project, now(), accepted ? 1 : 0, changes);
+    db.prepare('DELETE FROM drafts WHERE project = ?').run(project);
+  };
   const keep = (draft: Pick<Draft, 'docs' | 'assumed' | 'notes' | 'clashes' | 'leftOut'>) => db.prepare(`INSERT INTO drafts (project, docs, assumed, notes, clashes, leftOut, at) VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (project) DO UPDATE SET docs = excluded.docs, assumed = excluded.assumed, notes = excluded.notes, clashes = excluded.clashes, leftOut = excluded.leftOut, at = excluded.at`)
     .run(project, JSON.stringify(draft.docs), JSON.stringify(draft.assumed), draft.notes, JSON.stringify(draft.clashes), JSON.stringify(draft.leftOut), now());
@@ -258,7 +266,7 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
       }
       checkStamp(draft, stamp);
       db.transaction(() => {
-        self.dropDraft(change);
+        decided(true);
         self.load(draft.docs, change);
         // So what they took out isn't proposed to them again next time.
         if (draft.leftOut.length > 0) keep({ docs: {}, assumed: [], notes: '', clashes: [], leftOut: draft.leftOut });
@@ -279,11 +287,32 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
       const tidy = withNumbers(path, tidyText(path, text), true);
       const docs = { ...draft.docs, [path]: tidy };
       if (sameText(path, now, tidy)) delete docs[path];
-      keep({ ...draft, docs, leftOut: [...draft.leftOut, { path, was: left.was, now: left.now }].slice(-10) });
+      const earlier = draft.leftOut.slice(-9).map(({ back: _, ...rest }) => rest);
+      keep({ ...draft, docs, leftOut: [...earlier, { path, was: left.was, now: left.now, back: { content, over: doc(path)?.version ?? 0 } }] });
+    },
+    putBack(change, stamp) {
+      const draft = self.draft();
+      if (!person(change)?.admin) throw new Refused('Only the project admin can change what is in the draft.');
+      const last = draft?.leftOut.at(-1);
+      if (!draft || !last?.back || last.back.over !== (doc(last.path)?.version ?? 0)) throw new Refused('That can\'t be put back any more. Ask for it again.');
+      checkStamp(draft, stamp);
+      keep({ ...draft, docs: { ...draft.docs, [last.path]: last.back.content }, leftOut: draft.leftOut.slice(0, -1) });
     },
     dropDraft(change) {
       if (!person(change)?.admin) throw new Refused('Only the project admin can throw a draft away.');
-      db.prepare('DELETE FROM drafts WHERE project = ?').run(project);
+      decided(false);
+    },
+    decisions: () => (db.prepare('SELECT at, accepted, changes FROM draft_decisions WHERE project = ? ORDER BY id').all(project) as { at: string; accepted: number; changes: number }[]).map((d) => ({ ...d, accepted: d.accepted === 1 })),
+    everWritten() {
+      const now = new Set<string>();
+      const { paragraphs, rules } = self.words();
+      for (const { path, text } of [...paragraphs, ...rules]) now.add(`${path}\n${text}`);
+      const all = new Map<string, { path: string; text: string; still: boolean }>();
+      for (const { path, content } of db.prepare("SELECT path, content FROM docs WHERE project = ? AND (path LIKE '%instructions.md' OR path LIKE '%rules.md') ORDER BY version DESC").all(project) as { path: string; content: string }[]) {
+        const texts = isRules(path) ? rulesOf(content).flatMap((r) => ('text' in r ? [r.text] : [])) : paragraphsOf(content).filter((t) => !isHeading(t));
+        for (const text of texts) { const key = `${path}\n${text}`; if (!all.has(key)) all.set(key, { path, text, still: now.has(key) }); }
+      }
+      return [...all.values()].sort((a, b) => Number(b.still) - Number(a.still));
     },
 
     words(slugs) {

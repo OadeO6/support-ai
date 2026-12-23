@@ -22,7 +22,7 @@ export type Draft = {
   /** Where the admin changed a paragraph by hand that the draft changes too. Their words stay, and the draft's are kept here. */
   clashes: ({ path: string } & Clash)[];
   /** Changes the admin took out, so they aren't proposed again. */
-  leftOut: { path: string; was: string[]; now: string[] }[];
+  leftOut: { path: string; was: string[]; now: string[]; /** For the last one: the drafted text before that, and the version of the document it was written over. */ back?: { content: string; over: number } }[];
   at: string;
   /** The message that showed the admin exactly this draft. Null when they haven't seen it as it is now. */
   shownIn: string | null;
@@ -104,11 +104,17 @@ export interface Knowledge {
   draftChanges(): TextChange[];
   /** Admin only. Takes one change out of the draft. `stamp` says which draft it was picked from. */
   leaveOut(path: string, index: number, change: Change, stamp: string): void;
+  /** Admin only. Takes back the last leaving out, as long as nothing has changed since. */
+  putBack(change: Change, stamp: string): void;
   /** Admin only. */
   dropDraft(change: Change): void;
+  /** What became of each draft, oldest first. */
+  decisions(): { at: string; accepted: boolean; changes: number }[];
 
   /** The project's words and those of the given interfaces, by their short names. Without any, every interface's. */
   words(slugs?: string[]): Words;
+  /** Every paragraph and rule there ever was, for finding where quoted words stood. `still` means they are there now. */
+  everWritten(): { path: string; text: string; still: boolean }[];
   /** A value code obeys, the interface's own first. Undefined when it is off or was never set. */
   setting(name: Setting, slug?: string): string | undefined;
 

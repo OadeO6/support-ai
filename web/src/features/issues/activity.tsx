@@ -10,6 +10,7 @@ import { useNameOf, useProject } from '@/features/project';
 import { useNow } from '@/hooks/use-now';
 import type { Activity as Entry, FullIssue } from '@/lib/api';
 import { moment } from '@/lib/time';
+import { above } from '@/lib/say';
 import { useUnsent } from '@/lib/unsent';
 import { cn } from '@/lib/utils';
 import { firstName } from '@/lib/words';
@@ -80,7 +81,7 @@ export function NoteBox({ issue, bar = false }: { issue: number; /** On one line
   const problem = add.error && <NotSaved>{add.error.message}</NotSaved>;
   if (bar) {
     return (
-      <form className="flex flex-col gap-1 border-t bg-background px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]" onSubmit={(event) => { event.preventDefault(); save(); }}>
+      <form ref={above} className="flex flex-col gap-1 border-t bg-background px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]" onSubmit={(event) => { event.preventDefault(); save(); }}>
         {problem}
         <div className="flex items-end gap-1">{box}{text.trim() ? <Button type="submit" disabled={add.isPending}>Add</Button> : clip(<Button type="button" variant="ghost" size="icon" aria-label="Add a file"><Paperclip /></Button>)}</div>
       </form>

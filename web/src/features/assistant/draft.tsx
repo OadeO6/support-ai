@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { X } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { Box, FullPage } from '@/components/box';
 import { Loading } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -7,7 +8,7 @@ import type { DraftShown } from '@/lib/api';
 import { useAccept, useDiscard, useDraft, useLeaveOut } from './data';
 import { Compared } from './words';
 
-const count = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'}`;
+export const count = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'}`;
 export const draftTitle = (changes: number) => `Draft, ${count(changes)}`;
 const small = 'text-xs font-medium text-faint';
 
@@ -48,8 +49,8 @@ function Decide({ draft, onDone }: { draft: DraftShown; onDone?: () => void }) {
   const busy = accept.isPending || discard.isPending;
   if (sure) {
     return (
-      <div role="alert" className="flex flex-wrap items-center gap-2 max-md:*:flex-1"><p className="mr-auto text-sm max-md:basis-full">Throw this draft away? It can't be brought back.</p>
-        <Button variant="ghost" autoFocus onClick={() => setSure(false)}>Keep it</Button><Button variant="outline" disabled={busy} onClick={() => discard.mutate(draft.stamp, { ...(onDone && { onSuccess: onDone }) })}>Throw it away</Button></div>
+      <div role="alert" className="flex flex-wrap items-center gap-2 max-md:*:flex-1"><p className="mr-auto text-sm max-md:basis-full">Discard this draft? It can't be brought back.</p>
+        <Button variant="ghost" autoFocus onClick={() => setSure(false)}>Keep it</Button><Button disabled={busy} onClick={() => discard.mutate(draft.stamp, { ...(onDone && { onSuccess: onDone }) })}>Discard</Button></div>
     );
   }
   return (
@@ -60,15 +61,20 @@ function Decide({ draft, onDone }: { draft: DraftShown; onDone?: () => void }) {
   );
 }
 
-/** The draft where it was shown in the conversation. On a phone it opens on a page of its own. */
-export function DraftCard({ onReview }: { onReview: () => void }) {
+/** Without a level of its own in a box, which has the same words as its title. */
+const Head = ({ draft, as: Title, children }: { draft: DraftShown; as: 'h2' | 'span'; children?: ReactNode }) => (
+  <header className="flex items-center gap-3 bg-assistant-tint px-4 py-2.5"><Title className="flex-1 text-sm font-semibold" {...(Title === 'span' && { 'aria-hidden': true })}>{draftTitle(draft.changes.length)}</Title><span className="text-meta text-muted-foreground">Nothing changes until you accept</span>{children}</header>
+);
+
+/** The draft where it was shown in the conversation. Where there is no room it opens in a box, or on a phone on a page of its own. */
+export function DraftCard({ small, onReview }: { small: boolean; onReview: () => void }) {
   const { data: draft } = useDraft();
   const phone = usePhone();
   if (!draft) return null;
-  if (phone) return <Button variant="outline" className="self-start" onClick={onReview}>{draftTitle(draft.changes.length)}. Review</Button>;
+  if (phone || small) return <Button variant="outline" className="self-start" onClick={onReview}>Review the draft</Button>;
   return (
     <section aria-label="Draft" className="overflow-hidden rounded-xl border border-assistant-line">
-      <header className="flex items-center justify-between gap-3 bg-assistant-tint px-4 py-2.5"><h2 className="text-sm font-semibold">{draftTitle(draft.changes.length)}</h2><span className="text-meta text-muted-foreground">Nothing changes until you accept</span></header>
+      <Head draft={draft} as="h2" />
       <Changes draft={draft} />
       <footer className="px-3 pt-2.5 pb-3"><Decide draft={draft} /></footer>
     </section>
@@ -88,8 +94,8 @@ export function DraftBox({ onClose }: { onClose: () => void }) {
     );
   }
   return (
-    <Box title={draft ? draftTitle(draft.changes.length) : 'Draft'} open onClose={onClose} className="gap-0 p-0 sm:max-w-[680px] [&>h2]:px-4 [&>h2]:pt-4">
-      <p className="px-4 text-meta text-muted-foreground">Nothing changes until you accept</p>
+    <Box title={draft ? draftTitle(draft.changes.length) : 'Draft'} heading="hidden" open onClose={onClose} className="gap-0 overflow-hidden p-0 sm:max-w-[680px]">
+      {draft && <Head draft={draft} as="span"><Button variant="ghost" size="icon" className="-my-1 -mr-2" aria-label="Close" onClick={onClose}><X /></Button></Head>}
       <div className="max-h-[60dvh] overflow-y-auto overscroll-contain">{content}</div>
       {draft && <footer className="border-t px-3 py-3"><Decide draft={draft} onDone={onClose} /></footer>}
     </Box>
