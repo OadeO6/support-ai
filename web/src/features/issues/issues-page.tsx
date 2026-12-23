@@ -1,3 +1,4 @@
+import { ListFilter } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { AssistantMark } from '@/components/marks';
@@ -8,19 +9,18 @@ import { useShell } from '@/features/shell/shell';
 import { usePhone } from '@/hooks/use-phone';
 import { cn } from '@/lib/utils';
 import { Board } from './board';
-import { useBoard } from './data';
+import { THIS_WEEK, useBoard } from './data';
 import { DisplayMenu } from './display-menu';
 import { FilterBar, FilterMenu } from './filter-menu';
 import { IssueFrame } from './issue-frame';
 import { IssueList } from './issue-list';
-import { ListFilter } from 'lucide-react';
 import { useDisplay, useView, type View } from './use-view';
 import { WaitingList } from './waiting-list';
 
 const VIEWS: Record<View, { words: string; empty: string }> = {
   open: { words: 'Open', empty: 'Nothing is open' }, mine: { words: 'Mine', empty: 'You have no open issues' }, waiting: { words: 'Waiting', empty: 'Nothing is waiting for anyone' },
 };
-const PAGE = 20;
+const MORE = 20;
 
 export function IssuesPage() {
   const { id, me, connected } = useProject();
@@ -29,8 +29,8 @@ export function IssuesPage() {
   const view = useView();
   const [display] = useDisplay();
   const { newIssue } = useShell();
-  const [older, setOlder] = useState({ resolved: PAGE, closed: PAGE });
-  const { data, error, refetch } = useBoard(view.query as Record<string, string[]>, older);
+  const [older, setOlder] = useState(THIS_WEEK);
+  const { data, error, refetch } = useBoard(view.query, older);
   useEffect(() => { document.title = 'Issues'; }, []);
   const search = view.search();
   const linkTo = useCallback((number: number) => (phone ? `/p/${id}/issues/${number}${search}` : `?${new URLSearchParams([...new URLSearchParams(search), ['issue', String(number)]])}`), [id, phone, search]);
@@ -41,7 +41,7 @@ export function IssuesPage() {
 
   const open = data?.open.filter((c) => (view.view === 'mine' ? c.assignee?.id === me.id || c.helpers.some((h) => h.id === me.id) : view.view === 'waiting' ? c.waiting.length > 0 : true)) ?? [];
   const nothing = data && data.counts.open + data.resolved.total + data.closed.total === 0;
-  const onOlder = (which: 'resolved' | 'closed') => setOlder((now) => ({ ...now, [which]: now[which] + PAGE }));
+  const onOlder = (which: 'resolved' | 'closed') => setOlder((now) => ({ ...now, [which]: (data?.[which].issues.length ?? 0) + MORE }));
 
   const content = () => {
     if (!data) return error ? <CouldntLoad what="the issues" error={error} again={() => void refetch()} /> : <Loading label="Loading the issues" />;

@@ -19,7 +19,7 @@ test('the board shows what is open by name, what each waits for, and only the la
   for (let i = 0; i < 25; i++) t.board.update(t.board.create({ title: `Done ${i}`, submitter: { id: null, name: 'X' } }, bot(`m${10 + i}`)).number, { status: 'resolved' }, t.word);
   const { body } = await t.admin.get(`${t.base}/board`);
   assert.deepEqual(body.counts, { open: 2, mine: 0, waiting: 1 });
-  assert.deepEqual([body.resolved.total, body.resolved.week, body.resolved.issues.length], [25, 25, 20]);
+  assert.deepEqual([body.resolved.total, body.resolved.week, body.resolved.issues.length], [25, 25, 25]);
   const [name, id] = body.open;
   assert.deepEqual([name.assignee, name.reporter], [{ id: t.p.tunde, name: 'Tunde' }, { id: null, name: 'Bola' }]);
   assert.deepEqual(id.waiting.map((w: any) => [w.what, w.who.name, w.reporter, w.late]), [['Payment reference', 'Ada', true, true], ['Approval', 'Admin', false, true]]);
@@ -28,6 +28,10 @@ test('the board shows what is open by name, what each waits for, and only the la
     [[1], [1], [2], [2], [1], [1], [2, 1], []]);
   const tunde = await t.member(t.p.tunde, 'tunde@example.com');
   assert.equal((await tunde.get(`${t.base}/board`)).body.counts.mine, 1);
+  await t.pass(8 * 86_400_000);
+  const later = async (query: string) => { const { resolved } = (await t.admin.get(`${t.base}/board${query}`)).body; return [resolved.total, resolved.week, resolved.issues.length]; };
+  assert.deepEqual(await later(''), [25, 0, 0], 'only those of this week');
+  assert.deepEqual(await later('?resolved=20'), [25, 0, 20], 'older ones when asked for');
   await t.app.close();
 });
 

@@ -1,13 +1,13 @@
-import { PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom';
+import { PointerActivationConstraints, PointerSensor, PreventSelection } from '@dnd-kit/dom';
 import { DragDropProvider, useDroppable } from '@dnd-kit/react';
 import { Plus } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import { STATUS, StatusMark, type Status } from '@/components/marks';
 import { Button } from '@/components/ui/button';
 import type { Card } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { numberText } from '@/lib/words';
-import { useChange, type BoardData } from './data';
+import { useAssign, useChange, type BoardData } from './data';
 import { CloseBox, ResolveBox } from './finish';
 import { IssueCard, isFinished } from './issue-card';
 import { sorted } from './order';
@@ -21,6 +21,11 @@ const sensors = [PointerSensor.configure({
   preventActivation: ({ target }) => target instanceof Element && target.closest('button') !== null,
   activationConstraints: (event) => (event.pointerType === 'touch' ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })] : [new PointerActivationConstraints.Distance({ value: 5 })]),
 })];
+/**
+ * Without the part that clears every text selection until the card has settled. It would take the cursor out of the box that
+ * opens on a drop, and what is typed there would be lost. The cards can't be selected in the first place.
+ */
+const plugins: ComponentProps<typeof DragDropProvider>['plugins'] = (defaults) => defaults.filter((plugin) => plugin !== PreventSelection);
 const FIRST = 20;
 
 type Props = { data: BoardData; open: Card[]; display: Display; selected: number | null; linkTo: (issue: number) => string; onNew: (mine: boolean) => void; onOlder: (which: 'resolved' | 'closed') => void };
@@ -28,6 +33,7 @@ type Props = { data: BoardData; open: Card[]; display: Display; selected: number
 /** One column for each status. Dropping a card does what its buttons do: it asks who, or what fixed it, and never changes anything by itself that needs an answer. */
 export function Board({ data, open, display, selected, linkTo, onNew, onOlder }: Props) {
   const change = useChange();
+  const assign = useAssign();
   const [assigning, setAssigning] = useState<number | null>(null);
   const [finishing, setFinishing] = useState<{ card: Card; as: 'resolved' | 'closed' } | null>(null);
   const [showClosed, setShowClosed] = useState(false);
@@ -38,7 +44,7 @@ export function Board({ data, open, display, selected, linkTo, onNew, onOlder }:
     if (to === 'resolved' || to === 'closed') setFinishing({ card, as: to });
     else if (isFinished(card)) change.mutate({ number: card.number, patch: { status: 'new', ...(to === 'new' && { assignee: null }) }, done: `${numberText(card.number)} is open again` });
     else if (to === 'in_progress') setAssigning(card.number);
-    else change.mutate({ number: card.number, patch: { assignee: null }, done: `Nobody has ${numberText(card.number)} now` });
+    else assign(card.number, null);
   };
   const cards = (list: Card[]) => list.map((card) => (
     <IssueCard key={card.number} card={card} to={linkTo(card.number)} selected={selected === card.number} assigning={assigning === card.number} onAssigning={(now) => setAssigning(now ? card.number : null)} />
@@ -46,7 +52,7 @@ export function Board({ data, open, display, selected, linkTo, onNew, onOlder }:
   const column = (status: 'new' | 'in_progress') => sorted(open.filter((c) => c.status === status), display.sort);
 
   return (
-    <DragDropProvider sensors={sensors} onDragEnd={({ canceled, operation }) => { const card = operation.source?.data.card as Card | undefined; if (!canceled && card && operation.target) drop(card, operation.target.id as Status); }}>
+    <DragDropProvider sensors={sensors} plugins={plugins} onDragEnd={({ canceled, operation }) => { const card = operation.source?.data.card as Card | undefined; if (!canceled && card && operation.target) drop(card, operation.target.id as Status); }}>
       <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pb-4">
         <Column status="new" count={column('new').length} note="Nobody has these yet" onAdd={() => onNew(false)}>{cards(column('new'))}</Column>
         <Column status="in_progress" count={column('in_progress').length} onAdd={() => onNew(true)}>{cards(column('in_progress'))}</Column>

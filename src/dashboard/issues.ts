@@ -45,14 +45,15 @@ export function issueRoutes(app: App) {
       const matches = matcher(readFilters(c.req.queries()), show);
       const all = board.list().filter(matches);
       const open = all.filter(isOpen);
-      const finished = (status: Issue['status'], most: number) => {
+      /** Those of this week, or as many of the latest as were asked for. */
+      const finished = (status: 'resolved' | 'closed') => {
         const list = all.filter((i) => i.status === status).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
         const since = new Date(app.clock.now().getTime() - WEEK).toISOString();
-        return { total: list.length, week: list.filter((i) => i.updatedAt >= since).length, issues: show.cards(list.slice(0, most)) };
+        const week = list.filter((i) => i.updatedAt >= since).length;
+        return { total: list.length, week, issues: show.cards(list.slice(0, Math.max(week, Math.min(1000, Number(c.req.query(status)) || 0)))) };
       };
-      const most = (name: string) => Math.min(1000, Math.max(20, Number(c.req.query(name)) || 0));
       return c.json({
-        open: show.cards(open), resolved: finished('resolved', most('resolved')), closed: finished('closed', most('closed')),
+        open: show.cards(open), resolved: finished('resolved'), closed: finished('closed'),
         counts: { open: open.length, mine: open.filter((i) => i.assignee === me.id || i.helpers.includes(me.id)).length, waiting: open.filter((i) => i.waiting.length > 0).length },
       });
     })

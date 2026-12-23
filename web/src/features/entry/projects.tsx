@@ -15,7 +15,7 @@ import { api, ask, Failed } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
 type Mine = { id: string; name: string; state: keyof typeof STATES; admin: boolean; open: number; waitingForYou: number; ready: boolean };
-const words = (p: Mine) => [p.state === 'draft' && !p.ready ? 'Not live yet. It needs an interface to be published' : `${p.open} open`, p.waitingForYou > 0 && `${p.waitingForYou} waiting for you`, p.state === 'paused' && 'The assistant is paused'].filter(Boolean).join('. ');
+const words = (p: Mine) => [p.state === 'draft' && !p.ready ? 'Not live yet. Add a group or a private chat to publish it' : `${p.open} open`, p.waitingForYou > 0 && `${p.waitingForYou} waiting for you`, p.state === 'paused' && 'The assistant is paused'].filter(Boolean).join('. ');
 
 /** Every project someone is on the team of, with what waits for them, so they open the right one first. */
 export function Projects() {

@@ -1,20 +1,24 @@
+import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
 import { usePhone } from '@/hooks/use-phone';
 import { cn } from '@/lib/utils';
 
-type Props = { title: string; /** Hidden when the content says the same. */ hideTitle?: boolean; open: boolean; onClose: () => void; className?: string; children: ReactNode };
+type Props = { title: string; /** 'small' where the content begins with a title of its own, 'hidden' when it says the same. */ heading?: 'normal' | 'small' | 'hidden'; open: boolean; onClose: () => void; className?: string; children: ReactNode };
+
+const HEADING = { normal: undefined, small: 'text-meta font-medium text-muted-foreground', hidden: 'sr-only' };
 
 /** Something that has to be finished or put aside first: in the middle of the page on a computer, from the bottom on a phone. */
-export function Box({ title, hideTitle = false, open, onClose, className, children }: Props) {
+export function Box({ title, heading = 'normal', open, onClose, className, children }: Props) {
   const phone = usePhone();
   const change = (next: boolean) => { if (!next) onClose(); };
   if (phone) {
     return (
       <Drawer open={open} onOpenChange={change} showSwipeHandle>
         <DrawerContent className="pb-[env(safe-area-inset-bottom)]">
-          <DrawerTitle className={hideTitle ? 'sr-only' : 'px-5 pt-2'}>{title}</DrawerTitle>
+          <DrawerTitle className={cn('px-5 pt-2', HEADING[heading])}>{title}</DrawerTitle>
           <div className="min-h-0 overflow-y-auto overscroll-contain p-5 pt-3">{children}</div>
         </DrawerContent>
       </Drawer>
@@ -23,8 +27,24 @@ export function Box({ title, hideTitle = false, open, onClose, className, childr
   return (
     <Dialog open={open} onOpenChange={change}>
       <DialogContent showCloseButton={false} className={cn('sm:max-w-[400px]', className)}>
-        <DialogTitle className={hideTitle ? 'sr-only' : undefined}>{title}</DialogTitle>
+        <DialogTitle className={HEADING[heading]}>{title}</DialogTitle>
         {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Something longer to write on a phone. It takes the whole screen with its button at the top, because the keyboard covers the lower half. */
+export function FullPage({ title, action, onClose, children }: { title: string; action: ReactNode; onClose: () => void; children: ReactNode }) {
+  return (
+    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent showCloseButton={false} className="inset-0 flex h-dvh max-w-none translate-none flex-col gap-0 rounded-none border-0 bg-background p-0">
+        <header className="flex h-14 shrink-0 items-center gap-1 pr-2 pl-1">
+          <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X className="size-5" /></Button>
+          <DialogTitle className="flex-1 text-sm font-medium">{title}</DialogTitle>
+          {action}
+        </header>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">{children}</div>
       </DialogContent>
     </Dialog>
   );

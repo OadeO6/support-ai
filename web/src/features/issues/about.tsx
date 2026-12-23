@@ -1,8 +1,9 @@
 // Status, people, urgency and labels: at the side where there is room, and as buttons and rows on a phone or beside the board.
-import { ChevronRight, Flag, Plus, Split, Tag, UsersRound, type LucideIcon } from 'lucide-react';
+import { Flag, Plus, Split, Tag, UsersRound } from 'lucide-react';
 import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import { STATUS, StatusMark } from '@/components/marks';
 import { Face, NoFace } from '@/components/person';
+import { ChoiceRow } from '@/components/choice-row';
 import { Pop } from '@/components/pop';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,7 @@ import { useNameOf } from '@/features/project';
 import type { FullIssue } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { firstName, listed, numberText } from '@/lib/words';
-import { AssignMenu } from './assign-menu';
+import { AssignIssue, AssignMenu } from './assign-menu';
 import { useChange } from './data';
 import { Waiting } from './facts';
 import { isFinished } from './issue-card';
@@ -26,10 +27,9 @@ function useAssigning({ issue }: Shown) {
   const change = useChange();
   const helpers = issue.helpers.map((h) => h.id!);
   return {
-    assign: (trigger: ReactElement) => (isFinished(issue) ? null : <AssignMenu trigger={trigger} placeholder={`Assign ${numberText(issue.number)} to...`} labels={issue.labels} chosen={issue.assignee ? [issue.assignee.id!] : []} nobody={issue.assignee !== null}
-      onChoose={(person) => change.mutate({ number: issue.number, patch: { assignee: person }, done: person ? `${numberText(issue.number)} assigned` : `Nobody has ${numberText(issue.number)} now` })} />),
+    assign: (trigger: ReactElement) => (isFinished(issue) ? null : <AssignIssue card={issue} trigger={trigger} />),
     help: (trigger: ReactElement, align?: 'end') => <AssignMenu trigger={trigger} placeholder="Who is helping?" labels={issue.labels} chosen={helpers} without={issue.assignee ? [issue.assignee.id!] : []} {...(align && { align })}
-      onChoose={(person) => { if (person) change.mutate({ number: issue.number, patch: { helpers: helpers.includes(person) ? helpers.filter((h) => h !== person) : [...helpers, person] } }); }} />,
+      onChoose={(person) => { if (person?.id) change.mutate({ number: issue.number, patch: { helpers: helpers.includes(person.id) ? helpers.filter((h) => h !== person.id) : [...helpers, person.id] } }); }} />,
     urgent: (urgent: boolean) => change.mutate({ number: issue.number, patch: { urgent } }),
     labels: (labels: string[]) => change.mutate({ number: issue.number, patch: { labels } }),
   };
@@ -67,25 +67,20 @@ export function Chips({ issue, onWaits }: Shown & { onWaits: () => void }) {
   );
 }
 
-const Row = ({ icon: Icon, name, children, ...props }: ComponentProps<'button'> & { icon: LucideIcon; name: string }) => (
-  <button type="button" className="-mx-2 flex min-h-9 items-center gap-3 rounded-md px-2 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 max-md:min-h-12" {...props}>
-    <Icon className="size-4 text-muted-foreground max-md:size-5" />{name}<span className="min-w-0 flex-1 truncate text-right text-meta text-muted-foreground">{children}</span><ChevronRight className="size-3.5 text-faint" />
-  </button>
-);
 /** The rest, one below the other. */
 export function MoreFacts({ issue, linkTo }: Shown & { linkTo: (issue: number) => string }) {
   const nameOf = useNameOf();
   const { help, urgent, labels } = useAssigning({ issue });
   return (
     <div className="flex flex-col">
-      <LabelMenu labels={issue.labels} onChange={labels} align="end" trigger={<Row icon={Tag} name="Labels">{issue.labels.join(', ') || 'None'}</Row>} />
-      {help(<Row icon={UsersRound} name="Helping">{listed(issue.helpers.map((h) => firstName({ name: nameOf(h) }))) || 'Nobody'}</Row>, 'end')}
+      <LabelMenu labels={issue.labels} onChange={labels} align="end" trigger={<ChoiceRow className="-mx-2" mark={<Tag />} name="Labels">{issue.labels.join(', ') || 'None'}</ChoiceRow>} />
+      {help(<ChoiceRow className="-mx-2" mark={<UsersRound />} name="Helping">{listed(issue.helpers.map((h) => firstName({ name: nameOf(h) }))) || 'Nobody'}</ChoiceRow>, 'end')}
       <label className="flex min-h-9 items-center gap-3 text-sm max-md:min-h-12"><Flag className="size-4 text-muted-foreground max-md:size-5" /><span className="flex-1">Urgent</span><Switch checked={issue.urgent} onCheckedChange={urgent} /></label>
       {issue.related.length > 0 ? (
-        <Pop title="Related" showTitle align="end" trigger={<Row icon={Split} name="Related">{issue.related.map((r) => numberText(r.number)).join(', ')}</Row>}>
+        <Pop title="Related" showTitle align="end" trigger={<ChoiceRow className="-mx-2" mark={<Split />} name="Related">{issue.related.map((r) => numberText(r.number)).join(', ')}</ChoiceRow>}>
           {() => <div className="flex flex-col gap-3 p-4 max-md:px-5"><RelatedList issue={issue} linkTo={linkTo} /><AddRelated issue={issue} trigger={<Button variant="outline" className="self-start"><Plus />Link another issue</Button>} /></div>}
         </Pop>
-      ) : <AddRelated issue={issue} trigger={<Row icon={Split} name="Related">None</Row>} />}
+      ) : <AddRelated issue={issue} trigger={<ChoiceRow className="-mx-2" mark={<Split />} name="Related">None</ChoiceRow>} />}
     </div>
   );
 }

@@ -29,6 +29,8 @@ function PopoverContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        // Always at its button: where there is little room the list gets shorter, instead of moving to the side.
+        collisionAvoidance={{ fallbackAxisSide: "none" }}
         className="isolate z-50"
       >
         <PopoverPrimitive.Popup

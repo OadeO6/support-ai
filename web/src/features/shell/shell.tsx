@@ -18,7 +18,7 @@ export const useShell = () => use(Context);
 /** The pages of a project. Those for setting it up join here as they are built. */
 function Menu() {
   const { id } = useProject();
-  const { data } = useBoard({}, { resolved: 20, closed: 20 });
+  const { data } = useBoard();
   return (
     <nav aria-label="Pages" className="flex flex-col gap-0.5">
       <NavLink to={`/p/${id}`} className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 aria-[current]:bg-accent aria-[current]:font-medium aria-[current]:text-foreground">

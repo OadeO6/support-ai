@@ -7,8 +7,7 @@ import type { Card } from '@/lib/api';
 import { ago, dayOf } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { firstName, numberText } from '@/lib/words';
-import { AssignMenu } from './assign-menu';
-import { useChange } from './data';
+import { AssignIssue } from './assign-menu';
 import { Files, Labels, Urgent, Waiting } from './facts';
 
 export const isFinished = (card: Pick<Card, 'status'>) => card.status === 'resolved' || card.status === 'closed';
@@ -23,7 +22,6 @@ export function Age({ card, className }: { card: Card; className?: string }) {
 /** Who has it. On an open issue it is a button that opens the assign menu. */
 export function Assignee({ card, open, onOpenChange, faceOnly = false }: { card: Card; open?: boolean; onOpenChange?: (open: boolean) => void; faceOnly?: boolean }) {
   const nameOf = useNameOf();
-  const change = useChange();
   const { assignee } = card;
   const size = faceOnly ? 'normal' : 'small';
   const who = (
@@ -34,10 +32,7 @@ export function Assignee({ card, open, onOpenChange, faceOnly = false }: { card:
   );
   if (isFinished(card)) return assignee && <span className="flex shrink-0 items-center gap-1.5" title={`Fixed by ${assignee.name}`}>{who}</span>;
   return (
-    <AssignMenu
-      placeholder={`Assign ${numberText(card.number)} to...`} labels={card.labels} chosen={assignee ? [assignee.id!] : []} nobody={assignee !== null} align="end"
-      {...(open !== undefined && { open })} {...(onOpenChange && { onOpenChange })}
-      onChoose={(person) => change.mutate({ number: card.number, patch: { assignee: person }, done: person ? `${numberText(card.number)} assigned` : `Nobody has ${numberText(card.number)} now` })}
+    <AssignIssue card={card} align="end" {...(open !== undefined && { open })} {...(onOpenChange && { onOpenChange })}
       trigger={<button type="button" aria-label={assignee ? `Assigned to ${nameOf(assignee)}. Change` : `Assign ${numberText(card.number)}`} className="relative z-10 -m-1 flex shrink-0 items-center gap-1.5 rounded-md p-1 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 aria-expanded:bg-muted max-md:-my-2.5 max-md:min-h-11">{who}</button>}
     />
   );
@@ -45,6 +40,7 @@ export function Assignee({ card, open, onOpenChange, faceOnly = false }: { card:
 
 /** Number and who reported it, the title, then the facts. The same three lines on the board and in a list on a phone. */
 export function CardLines({ card, to, assigning, onAssigning }: { card: Card; to: string; assigning?: boolean; onAssigning?: (open: boolean) => void }) {
+  const before = card.waiting.length > 0 || (card.urgent && !isFinished(card));
   return (
     <>
       <div className="flex items-center gap-2 text-meta text-faint">
@@ -57,11 +53,11 @@ export function CardLines({ card, to, assigning, onAssigning }: { card: Card; to
         <Link to={to} draggable={false} className="outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring/70">{card.title}</Link>
       </h3>
       <div className="flex min-h-5 items-center gap-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
+        <div className="flex min-w-0 flex-1 items-center overflow-hidden">
           {card.urgent && !isFinished(card) && <Urgent />}
-          <Waiting card={card} className="shrink" />
-          {!isFinished(card) && <Labels labels={card.labels} className="shrink-0" />}
-          {!isFinished(card) && <Files count={card.files} />}
+          <Waiting card={card} className={cn(card.urgent && !isFinished(card) && 'ml-2.5')} />
+          {/* They only get the room that is left. What doesn't fit goes to a second line, which is never seen: first the files, then the label. */}
+          {!isFinished(card) && <div className={cn('flex h-5 min-w-0 flex-1 flex-wrap items-center gap-x-2.5 overflow-hidden *:h-full max-md:h-6', before && "before:h-full before:w-0 before:content-['']")}><Labels labels={card.labels} className="shrink-0" /><Files count={card.files} /></div>}
         </div>
         <Assignee card={card} {...(assigning !== undefined && { open: assigning })} {...(onAssigning && { onOpenChange: onAssigning })} />
       </div>

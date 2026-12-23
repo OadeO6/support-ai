@@ -24,7 +24,7 @@ export function SearchBox({ onClose }: { onClose: () => void }) {
   const go = (to: string) => { onClose(); void navigate(to); };
   const known = words ? people.filter((p) => contains(p.name, words)).slice(0, 5) : [];
   return (
-    <Box title="Search" hideTitle open onClose={onClose} className="top-[14%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-[640px]">
+    <Box title="Search" heading="hidden" open onClose={onClose} className="top-[14%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-[640px]">
       <div className="max-md:-m-5 max-md:-mt-3 max-md:min-h-[60dvh]">
         <SearchMenu placeholder="Search issues and people" search={search} onSearch={setSearch} enter="Open" shouldFilter={false} first={!words ? 'new issue' : found[0] ? `issue ${found[0].number}` : known[0] && `person ${known[0].id}`}>
           {words && found.length > 0 && (

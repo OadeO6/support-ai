@@ -5,7 +5,9 @@ import { Pop } from '@/components/pop';
 import { contains, SearchMenu } from '@/components/search-menu';
 import { CommandGroup, CommandItem } from '@/components/ui/command';
 import { useProject } from '@/features/project';
-import { useAssignable } from './data';
+import type { Card, Who } from '@/lib/api';
+import { numberText } from '@/lib/words';
+import { useAssign, useAssignable } from './data';
 import { InviteBox } from './invite-box';
 
 type Props = {
@@ -16,7 +18,7 @@ type Props = {
   labels: string[];
   /** Whoever is chosen already. Choosing again takes them off. */
   chosen: string[];
-  onChoose: (person: string | null) => void;
+  onChoose: (person: Who | null) => void;
   /** Adds "Nobody", for an issue that has someone. */
   nobody?: boolean;
   /** People who can't be chosen here, such as whoever has the issue when choosing helpers. */
@@ -25,6 +27,12 @@ type Props = {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 };
+
+/** Who has this issue. Choosing someone gives it to them at once. */
+export function AssignIssue({ card, ...props }: Pick<Props, 'trigger' | 'align' | 'open' | 'onOpenChange'> & { card: Pick<Card, 'number' | 'labels' | 'assignee'> }) {
+  const assign = useAssign();
+  return <AssignMenu {...props} placeholder={`Assign ${numberText(card.number)} to...`} labels={card.labels} chosen={card.assignee ? [card.assignee.id!] : []} nobody={card.assignee !== null} onChoose={(person) => assign(card.number, person)} />;
+}
 
 /** Choosing someone on the team, the same everywhere: you, then who fixed most like this, then everyone with how many they have open. */
 export function AssignMenu({ trigger, placeholder, labels, chosen, onChoose, nobody = false, without = [], align = 'start', open: given, onOpenChange }: Props) {
@@ -42,7 +50,7 @@ export function AssignMenu({ trigger, placeholder, labels, chosen, onChoose, nob
   const none = search.trim() !== '' && !team.some((p) => contains(p.id === me.id ? `Me ${p.name}` : p.name, search));
 
   const row = (person: (typeof team)[number], name = person.name) => (
-    <CommandItem key={person.id} value={`${name === person.name ? name : `${name} ${person.name}`} ${person.id}`} aria-checked={chosen.includes(person.id)} onSelect={() => { onChoose(person.id); change(false); }}>
+    <CommandItem key={person.id} value={`${name === person.name ? name : `${name} ${person.name}`} ${person.id}`} aria-checked={chosen.includes(person.id)} onSelect={() => { onChoose({ id: person.id, name: person.name }); change(false); }}>
       <Face name={person.name} />
       <span className="truncate">{name}</span>
       {chosen.includes(person.id) ? <span className="text-meta text-faint">Has it now</span> : person.fixed > 0 && person.id !== me.id && <span className="truncate text-meta text-faint">Fixed {person.fixed} like this</span>}

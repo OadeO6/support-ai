@@ -38,17 +38,13 @@ function Line({ entry, issue, narrow }: { entry: Entry; issue: number; narrow: b
       </li>
     );
   }
+  const told = <p className="min-w-0 text-sm break-words text-muted-foreground">{name} {entry.did}{entry.wordOf && `, on ${firstName({ name: nameOf(entry.wordOf) }) === 'You' ? 'your' : `${firstName(entry.wordOf)}'s`} word`}</p>;
+  const undoing = entry.undo && <Button variant="link" size="text" disabled={undo.isPending} onClick={() => undo.mutate({ number: issue, entry: entry.id })}>Undo</Button>;
   return (
     <li className={cn('flex gap-2.5', narrow ? 'items-start' : 'items-center')}>
       {mark}
-      <div className={cn('flex min-w-0 flex-1 gap-x-2', narrow ? 'flex-col' : 'items-baseline')}>
-        <p className="min-w-0 text-sm break-words text-muted-foreground">{name} {entry.did}{entry.wordOf && `, on ${firstName({ name: nameOf(entry.wordOf) }) === 'You' ? 'your' : `${firstName(entry.wordOf)}'s`} word`}</p>
-        <span className={cn('flex shrink-0 items-center gap-3', !narrow && 'flex-1 justify-between')}>
-          {narrow && when}
-          {entry.undo ? <Button variant="link" size="text" disabled={undo.isPending} onClick={() => undo.mutate({ number: issue, entry: entry.id })}>Undo</Button> : <span />}
-          {!narrow && when}
-        </span>
-      </div>
+      {narrow ? <div className="flex min-w-0 flex-1 flex-col">{told}<span className="flex items-center gap-3">{when}{undoing}</span></div>
+        : <div className="flex min-w-0 flex-1 items-baseline gap-2">{told}{undoing}<span className="flex-1" />{when}</div>}
     </li>
   );
 }

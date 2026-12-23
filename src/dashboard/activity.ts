@@ -1,5 +1,6 @@
 // The log of an issue, told in sentences. Code wrote the log, so nothing here is the AI's own account of what it did.
 import type { Issue, LogEntry, Wait } from '../board/index.ts';
+import { firstName, listed } from '../shared/names.ts';
 import type { Who } from './present.ts';
 
 type Named = (id: string) => Who;
@@ -27,7 +28,7 @@ const SAID: Record<string, (them: string) => string> = {
   ask_details: (them) => `asked ${them}for details`, remind_details: (them) => `reminded ${them || 'them '}of the details`, ask_approval: (them) => `asked ${them}for approval`, ask_who_handles: () => 'asked who can take this',
   tag_assignee: () => 'told whoever has it', tag_lead: () => 'told the team lead', clarify: () => 'asked what was meant', answer: () => 'answered', inform: () => 'passed on news',
 };
-const FIELDS: Record<string, string> = { title: 'changed the title', description: 'changed the description', labels: 'changed the labels', submitter: 'changed who reported it', helpers: 'changed who is helping', resolution: 'changed what fixed it' };
+const FIELDS: Record<string, string> = { title: 'changed the title', description: 'changed the description', labels: 'changed the labels', submitter: 'changed who reported it', resolution: 'changed what fixed it' };
 /** What a finished or reopened issue changes along the way needs no line of its own. */
 const FOLLOWS = ['closeReason', 'duplicateOf', 'resolution', 'status'];
 
@@ -57,7 +58,7 @@ function told(entries: LogEntry[], who: Named, reporter: Who): { did: string; ma
   if (first.action === 'file') return first.field ? { did: 'described a file', main: false } : { did: `added ${(first.after as { name: string }).name}`, main: false };
   if (first.action === 'said') {
     const { purpose, asks = [] } = first.after as { purpose: string; asks?: string[] };
-    const them = [...new Set(asks.map((key) => { const from = key.split('|')[2]; return from ? who(from).name : reporter.name; }))].join(' and ');
+    const them = listed([...new Set(asks.map((key) => { const from = key.split('|')[2]; return firstName(from ? who(from) : reporter); }))]);
     return { did: SAID[purpose]?.(them && `${them} `) ?? 'sent a message', main: true };
   }
   if (first.action === 'link') { const { number, linked } = first.after as { number: number; linked: boolean }; return { did: `${linked ? 'linked' : 'unlinked'} #${number}`, main: false }; }
@@ -74,10 +75,18 @@ function told(entries: LogEntry[], who: Named, reporter: Who): { did: string; ma
     const original = of('duplicateOf')?.after as number | null | undefined;
     important(original ? `closed this as a duplicate of #${original}` : `closed this ${CLOSED[(of('closeReason')?.after ?? 'not_an_issue') as keyof typeof CLOSED]}`);
   } else if (status && (status.before === 'resolved' || status.before === 'closed')) important('reopened this');
-  if (assignee) important(assignee.after && first.change.actor.kind === 'person' && first.change.actor.personId === assignee.after ? 'took this' : assignee.after ? `assigned this to ${who(assignee.after as string).name}` : `took this off ${who(assignee.before as string).name}`);
+  if (assignee) important(assignee.after && first.change.actor.kind === 'person' && first.change.actor.personId === assignee.after ? 'took this' : assignee.after ? `assigned this to ${firstName(who(assignee.after as string))}` : `took this off ${firstName(who(assignee.before as string))}`);
   if (of('approvedBy')?.after) important('marked it approved');
   const urgent = of('urgent');
   if (urgent) important(urgent.after ? 'marked this urgent' : 'took off urgent');
+
+  const helpers = of('helpers');
+  if (helpers) {
+    const [before, after] = [helpers.before, helpers.after] as [string[], string[]];
+    const names = (ids: string[], without: string[]) => listed(ids.filter((id) => !without.includes(id)).map((id) => firstName(who(id))));
+    if (names(after, before)) parts.push(`added ${names(after, before)} to help`);
+    if (names(before, after)) parts.push(`took ${names(before, after)} off helping`);
+  }
 
   const finished = status?.after === 'resolved' || status?.after === 'closed';
   for (const { field, before, after } of entries) {
@@ -89,6 +98,6 @@ function told(entries: LogEntry[], who: Named, reporter: Who): { did: string; ma
     else if (list === 'waiting' && after !== null) parts.push(`changed who "${name}" is awaited from`);
     else if (field && FIELDS[field] && !(status && FOLLOWS.includes(field))) parts.push(FIELDS[field]!);
   }
-  const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] ?? 'changed this';
+  const text = listed(parts) || 'changed this';
   return { did: first.action === 'undo' ? `undid a change: ${text}` : text, main };
 }

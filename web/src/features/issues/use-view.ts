@@ -19,6 +19,7 @@ export function useView() {
     setView: (next: View) => change((p) => { if (next === 'open') p.delete('view'); else p.set('view', next); }),
     show: (issue: number | null) => change((p) => { if (issue === null) p.delete('issue'); else p.set('issue', String(issue)); }, params.has('issue') && issue !== null),
     toggle: (name: FilterName, value = '') => change((p) => { const had = p.getAll(name); p.delete(name); for (const v of had.includes(value) ? had.filter((v) => v !== value) : [...had, value]) p.append(name, v); }),
+    drop: (name: FilterName, values: string[]) => change((p) => { const left = p.getAll(name).filter((v) => !values.includes(v)); p.delete(name); for (const v of left) p.append(name, v); }),
     clear: () => change((p) => { for (const name of [...FILTERS, ...SWITCHES]) p.delete(name); }),
     /** The rest of an address that keeps the view, without the issue beside it. */
     search: () => { const next = new URLSearchParams(params); next.delete('issue'); return next.size ? `?${next}` : ''; },

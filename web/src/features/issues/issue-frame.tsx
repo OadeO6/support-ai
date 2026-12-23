@@ -1,7 +1,6 @@
 import { Ban, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Flag, Link2, Maximize2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { toast } from 'sonner';
 import { ActionRow } from '@/components/action-row';
 import { STATUS } from '@/components/marks';
 import { Pop } from '@/components/pop';
@@ -10,6 +9,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { useProject } from '@/features/project';
 import { usePhone } from '@/hooks/use-phone';
 import { Failed, type Card, type FullIssue } from '@/lib/api';
+import { say } from '@/lib/say';
 import { lowerFirst, numberText } from '@/lib/words';
 import { NoteBox } from './activity';
 import { useBoard, useChange, useIssue } from './data';
@@ -19,7 +19,7 @@ import { IssueView } from './issue-view';
 import { sorted } from './order';
 import { useDisplay, useView } from './use-view';
 
-const copyLink = (project: string, number: number) => navigator.clipboard.writeText(`${window.location.origin}/p/${project}/issues/${number}`).then(() => toast('Link copied'), () => toast('The link could not be copied'));
+const copyLink = (project: string, number: number) => navigator.clipboard.writeText(`${window.location.origin}/p/${project}/issues/${number}`).then(() => say('Link copied'), () => say('The link could not be copied'));
 
 /** What has no place of its own on the page. */
 function MoreMenu({ issue }: { issue: FullIssue }) {
@@ -43,7 +43,7 @@ function MoreMenu({ issue }: { issue: FullIssue }) {
 function useNeighbours(issue: Pick<Card, 'number' | 'status'> | undefined) {
   const view = useView();
   const [display] = useDisplay();
-  const { data } = useBoard(view.query as Record<string, string[]>, { resolved: 20, closed: 20 });
+  const { data } = useBoard(view.query);
   if (!issue || !data) return null;
   const list = issue.status === 'resolved' || issue.status === 'closed' ? data[issue.status].issues : sorted(data.open.filter((c) => c.status === issue.status), display.sort);
   const at = list.findIndex((c) => c.number === issue.number);

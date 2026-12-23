@@ -55,5 +55,5 @@ export function CloseSteps({ issue, onDone }: { issue: Issue; onDone: () => void
 }
 /** The same, after dropping a card on Closed, where there is no button to open it from. */
 export const CloseBox = ({ issue, onClose }: { issue: Issue; onClose: () => void }) => (
-  <Box title={`Close ${numberText(issue.number)}`} hideTitle open onClose={onClose} className="p-0"><div className="max-md:-m-5 max-md:-mt-3"><CloseSteps issue={issue} onDone={onClose} /></div></Box>
+  <Box title={`Close ${numberText(issue.number)}`} heading="hidden" open onClose={onClose} className="p-0"><div className="max-md:-m-5 max-md:-mt-3"><CloseSteps issue={issue} onDone={onClose} /></div></Box>
 );

@@ -19,14 +19,14 @@ type LinkTo = (issue: number) => string;
 const FIRST = 7;
 
 /** A heading that folds what is under it. */
-export function Group({ mark, title, count, note, folded = false, children }: { mark: ReactNode; title: string; count: number; note?: ReactNode; folded?: boolean; children: ReactNode }) {
+export function Group({ mark, title, about, count, note, folded = false, children }: { mark: ReactNode; title: string; /** Belongs to the title, so it comes before the count. */ about?: string | undefined; count: number; note?: ReactNode; folded?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(!folded);
   return (
     <section>
       <h2 className={cn('sticky top-0 z-20 border-b', open ? 'border-transparent bg-quiet' : 'bg-background')}>
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-9 w-full items-center gap-2 px-4 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset max-md:min-h-11">
           <ChevronRight className={cn('size-3.5 text-muted-foreground transition-transform max-md:hidden', open && 'rotate-90')} />
-          {mark}<span className="text-sm font-semibold">{title}</span><span className="text-meta text-faint">{count}</span>{note}
+          {mark}<span className="text-sm font-semibold">{title}</span>{about && <span className="text-meta text-faint">{about}</span>}<span className="text-meta text-faint">{count}</span>{note}
         </button>
       </h2>
       {open && children}

@@ -29,6 +29,7 @@ export const dayInWords = (at: string, timeZone?: string, now = Date.now()) => d
 export function ago(at: string, timeZone?: string, now = Date.now()): string {
   const days = daysAgo(at, timeZone, now);
   if (days === 1 && now - Date.parse(at) > 12 * HOUR) return 'Yesterday';
+  if (days > 1) return `${days} days ago`;
   const text = span(at, now);
   return text === 'just now' ? 'Just now' : `${text} ago`;
 }

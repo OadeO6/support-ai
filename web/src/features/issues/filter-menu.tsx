@@ -82,18 +82,19 @@ export function FilterMenu({ view, trigger }: { view: ViewState; trigger?: React
 export function FilterBar({ view }: { view: ViewState }) {
   const filters = useFilters(view.filtered);
   if (!view.filtered) return null;
-  const on = Object.entries(view.query).flatMap(([name, values]) => values.map((value) => {
-    const filter = filters.find((f) => f.name === name && (name !== 'detail' || value.startsWith(`${f.title}=`)));
-    return { name: name as FilterName, value, title: filter?.title ?? '', words: filter?.choices ? filter.choices.find((c) => c.value === value)?.name ?? value : null };
-  }));
+  const on = filters.map((filter) => ({ ...filter, values: (view.query[filter.name] ?? []).filter((v) => filter.name !== 'detail' || v.startsWith(`${filter.title}=`)) })).filter((f) => f.values.length > 0);
   return (
     <div className="flex flex-wrap items-center gap-2 border-b px-5 py-2 max-md:px-4">
-      {on.map(({ name, value, title, words }) => (
-        <span key={`${name} ${value}`} className="flex h-6 items-center gap-1.5 rounded-full border border-input pr-1 pl-2.5 text-meta max-md:h-9">
-          {words === null ? <span className="font-medium">{title}</span> : <><span className="text-faint">{title}</span><span className="max-w-48 truncate font-medium">{words}</span></>}
-          <button type="button" aria-label={`Stop filtering by ${title} ${words ?? ''}`} className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 max-md:size-9" onClick={() => view.toggle(name, value)}><X className="size-3.5" /></button>
-        </span>
-      ))}
+      {on.map(({ key, name, title, choices, values }) => {
+        // Any of them will do, so one chip says "or".
+        const words = choices && values.map((v) => choices.find((c) => c.value === v)?.name ?? v).join(' or ');
+        return (
+          <span key={key} className="flex h-6 items-center gap-1.5 rounded-full border border-input pr-1 pl-2.5 text-meta max-md:h-9">
+            {words === undefined ? <span className="font-medium">{title}</span> : <><span className="text-faint">{title}</span><span className="max-w-64 truncate font-medium" title={words}>{words}</span></>}
+            <button type="button" aria-label={`Stop filtering by ${title}`} className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 max-md:size-9" onClick={() => view.drop(name, values)}><X className="size-3.5" /></button>
+          </span>
+        );
+      })}
       <FilterMenu view={view} trigger={<Button variant="ghost" size="icon" aria-label="Add a filter"><Plus /></Button>} />
       <Button variant="link" size="text" onClick={view.clear}>Clear</Button>
     </div>

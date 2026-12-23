@@ -61,6 +61,7 @@ describe('the pages', { skip, concurrency: 3 }, () => {
     assert.equal(t.board.get(number)!.assignee, null, 'nothing changes before someone is chosen');
     await t.page.keyboard.press('Enter');
     await until(() => t.board.get(number)!.assignee === t.team.Femi, 'it was not assigned');
+    await t.page.getByText('#012 assigned to Femi').waitFor();
     await t.page.getByRole('region', { name: 'In progress' }).getByText('Refund for a place').waitFor();
     await t.page.getByPlaceholder(/^Assign #/).waitFor({ state: 'detached' });
     await drag(t.page, 'Refund for a place', 'Resolved');
@@ -142,6 +143,35 @@ describe('the pages', { skip, concurrency: 3 }, () => {
     await page.getByRole('button', { name: 'Peter never replied' }).tap();
     await until(() => t.board.get(12)!.closeReason === 'no_reply', 'it was not closed');
     await page.getByRole('button', { name: 'Reopen' }).waitFor();
+  });
+
+  test('Enter in the search opens the first issue, whichever list arrives first', async (test) => {
+    const { page } = await open(test);
+    await card(page, 'Stuck at the gate').waitFor();
+    await page.keyboard.press('Control+k');
+    await page.keyboard.type('kola', { delay: 30 });
+    await page.getByRole('option', { name: /Kola Adu/ }).waitFor();
+    await page.getByRole('option', { name: /Paid on Friday/, selected: true }).waitFor();
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { level: 1, name: /^Paid on Friday/ }).waitFor();
+  });
+
+  test('a new issue on a phone, with everything that can be said about it', async (test) => {
+    const t = await open(test, '', { phone: true });
+    const { page } = t;
+    await page.getByRole('button', { name: 'New issue' }).tap();
+    await page.getByRole('textbox', { name: 'Title' }).fill('Two people were sent to the same room');
+    await page.getByRole('button', { name: /^Assign/ }).tap();
+    await page.getByRole('option', { name: /^Ngozi/ }).tap();
+    await page.getByRole('button', { name: /^Waiting for/ }).tap();
+    await page.getByLabel('What from you?').fill('Which room is free');
+    await page.getByRole('button', { name: 'Done' }).tap();
+    await page.getByRole('switch', { name: 'Urgent' }).tap();
+    await page.getByRole('button', { name: 'Create' }).tap();
+    await page.getByRole('button', { name: 'Open', exact: true }).tap();
+    await page.getByRole('heading', { level: 1, name: 'Two people were sent to the same room' }).waitFor();
+    const [made] = t.board.list({ text: 'same room' });
+    assert.deepEqual([made!.assignee, made!.urgent, made!.waiting.map((w) => w.what)], [t.team.Ngozi, true, ['Which room is free']]);
   });
 
   test('joining with a link, signing out, and signing in again', async (test) => {

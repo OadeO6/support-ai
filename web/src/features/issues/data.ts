@@ -1,8 +1,10 @@
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { InferRequestType } from 'hono/client';
-import { toast } from 'sonner';
-import { useProject } from '@/features/project';
-import { api, ask, Failed, send } from '@/lib/api';
+import { useNameOf, useProject } from '@/features/project';
+import { api, ask, Failed, send, type Who } from '@/lib/api';
+import { say } from '@/lib/say';
+import { firstName, lowerFirst, numberText } from '@/lib/words';
+import type { FilterName } from './use-view';
 
 const project = api.projects[':project'];
 const issue = project.issues[':number'];
@@ -10,8 +12,11 @@ const issue = project.issues[':number'];
 export type Patch = InferRequestType<typeof issue.$patch>['json'];
 export type NewIssue = InferRequestType<typeof project.issues.$post>['json'];
 
+/** How many finished issues to show at least. None means those of this week. */
+export type Older = { resolved: number; closed: number };
+export const THIS_WEEK: Older = { resolved: 0, closed: 0 };
 /** Everything on the board that matches. `query` is what the address says after the "?", without what only the page itself needs. */
-export function useBoard(query: Record<string, string[]>, finished: { resolved: number; closed: number }) {
+export function useBoard(query: Partial<Record<FilterName, string[]>> = {}, finished = THIS_WEEK) {
   const { id } = useProject();
   return useQuery({
     queryKey: ['project', id, 'board', query, finished],
@@ -45,7 +50,7 @@ const useRefresh = () => {
   const client = useQueryClient();
   return (number?: number) => Promise.all([client.invalidateQueries({ queryKey: ['project', id, 'board'] }), ...(number === undefined ? [] : [client.invalidateQueries({ queryKey: ['project', id, 'issue', number] })])]);
 };
-export const sayWhy = (error: unknown) => { toast(error instanceof Failed ? error.message : 'Something went wrong. Try again in a moment.'); };
+export const sayWhy = (error: unknown) => { say(error instanceof Failed ? error.message : 'Something went wrong. Try again in a moment.'); };
 
 /**
  * Changes one issue. With `done`, a line at the bottom says so and offers Undo for ten seconds. Errors are shown there too,
@@ -58,11 +63,20 @@ export function useChange() {
   return useMutation({
     mutationFn: ({ number, patch }: { number: number; patch: Patch; done?: string; quiet?: boolean }) => ask(issue.$patch({ param: { project: id, number: String(number) }, json: patch })),
     onSuccess: async ({ undo: entry }, { number, done }) => {
-      if (done && entry !== null) toast(done, { action: { label: 'Undo', onClick: () => undo.mutate({ number, entry }) } });
+      if (done && entry !== null) say(done, { label: 'Undo', onClick: () => undo.mutate({ number, entry }) });
       await refresh(number);
     },
     onError: (error, { quiet }) => { if (!quiet) sayWhy(error); },
   });
+}
+/** Gives an issue to someone, or takes it from whoever has it. The line at the bottom says who, so a slip is noticed in time. */
+export function useAssign() {
+  const change = useChange();
+  const nameOf = useNameOf();
+  return (number: number, person: Who | null) => {
+    const name = person && firstName({ name: nameOf(person) });
+    change.mutate({ number, patch: { assignee: person?.id ?? null }, done: name ? `${numberText(number)} assigned to ${name === 'You' ? lowerFirst(name) : name}` : `Nobody has ${numberText(number)} now` });
+  };
 }
 export function useUndo() {
   const { id } = useProject();

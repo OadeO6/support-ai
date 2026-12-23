@@ -25,3 +25,7 @@ export const forPeople = (name: string) => {
   const text = (/^[a-z0-9]+(_[a-z0-9]+)+$/.test(name.trim()) ? name.replaceAll('_', ' ') : name).trim().replace(/\s+/g, ' ');
   return text === text.toLowerCase() ? `${text.slice(0, 1).toUpperCase()}${text.slice(1)}` : text;
 };
+
+export const firstName = (who: { name: string }) => who.name.trim().split(/\s+/)[0] || who.name;
+/** 'a, b and c' */
+export const listed = (parts: string[]) => (parts.length < 2 ? parts[0] ?? '' : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);

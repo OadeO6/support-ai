@@ -45,7 +45,7 @@ export function Waits({ issue, narrow }: { issue: FullIssue; narrow: boolean }) 
       {issue.waiting.map((wait) => (
         <div key={wait.name} className="flex flex-col gap-1">
           <div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-sm font-medium">{nameOf(wait.who)}</span><Waited wait={wait} /></div>
-          <p className="text-meta text-muted-foreground">{wait.kind === 'approval' && !/^approv/i.test(wait.what) ? `Needs approval: ${wait.what}` : wait.what}. {asked(wait).replace(/,.*/, '')}.</p>
+          <p className="text-meta text-muted-foreground">{wait.kind === 'approval' && !/^approv/i.test(wait.what) ? `Needs approval: ${wait.what}` : wait.what}{/[.!?]$/.test(wait.what) ? '' : '.'} {asked(wait).replace(/,.*/, '')}.</p>
           <div className="flex gap-3.5 max-md:-mx-1">
             {wait.kind === 'approval' && <Button variant="link" size="text" className="text-foreground" onClick={() => end(wait, 'approved')}>Mark approved</Button>}
             {wait.kind === 'detail' && <GiveDetail issue={issue} wait={wait} trigger={<Button variant="link" size="text" className="text-foreground">Add it</Button>} />}
