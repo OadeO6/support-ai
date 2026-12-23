@@ -56,7 +56,7 @@ The pages are listed in the [design brief](../product/dashboard-design.md#pages)
 - [x] Design in Figma. The owner said to start with it, and looks at each part as it is built
 - [x] Getting in: one-time links, sign in, the project list, a new project
 - [x] Board, lists, one issue, search, filters, a new issue. On a computer and a phone, light and dark
-- [ ] The Assistant: the web interface, as a page and a panel
+- [x] The Assistant: the web interface, as a page and a panel
 - [ ] Interfaces and Instructions: both texts, older versions, the draft, and each conversation as the bot saw it
 - [ ] Settings: publishing, quiet hours, AI accounts and their state
 - [ ] People and Learned

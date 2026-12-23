@@ -1,6 +1,6 @@
 import type { Message as AiMessage } from '@earendil-works/pi-ai';
 import type { Db, ModuleSchema } from '../shared/db.ts';
-import type { Links } from './tools.ts';
+import type { Links } from './tools/index.ts';
 
 export const agentSchema: ModuleSchema = {
   module: 'agent',

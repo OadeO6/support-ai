@@ -9,7 +9,7 @@ import { shortTime } from '../shared/time.ts';
 import type { Store } from './store.ts';
 import { markedText } from './prompt.ts';
 import { teamPlace } from './places.ts';
-import { issueText } from './tools.ts';
+import { issueText } from './tools/index.ts';
 import { issueLine, itemLine, messageLine, plain, playbookText, type Looks } from './view.ts';
 
 export type LookBackParts = { project: Project; interfaces: Interfaces; board: Board; knowledge: Knowledge; people: ProjectPeople; store: Store; look: Looks; now: Date };

@@ -36,10 +36,10 @@ export function ResolveBox({ issue, onClose }: { issue: Issue; onClose: () => vo
   );
 }
 
-const REASONS: { reason: 'withdrawn' | 'not_an_issue' | 'no_reply'; icon: LucideIcon; words: (reporter: string) => string; done: string }[] = [
-  { reason: 'withdrawn', icon: CornerUpLeft, words: (r) => `${r} took it back`, done: 'closed' },
-  { reason: 'not_an_issue', icon: Ban, words: () => 'It is not an issue', done: 'closed' },
-  { reason: 'no_reply', icon: EyeOff, words: (r) => `${r} never replied`, done: 'closed' },
+const REASONS: { reason: 'withdrawn' | 'not_an_issue' | 'no_reply'; icon: LucideIcon; words: (reporter: string) => string }[] = [
+  { reason: 'withdrawn', icon: CornerUpLeft, words: (r) => `${r} took it back` },
+  { reason: 'not_an_issue', icon: Ban, words: () => 'It is not an issue' },
+  { reason: 'no_reply', icon: EyeOff, words: (r) => `${r} never replied` },
 ];
 
 /** Why it ends without a fix. One tap closes it, except for a duplicate, where it asks of which one. */
@@ -52,7 +52,7 @@ export function CloseSteps({ issue, onDone }: { issue: Issue; onDone: () => void
     <div className="p-1.5">
       <h2 className="px-2.5 py-2 text-sm font-semibold">Why is {numberText(issue.number)} closed?</h2>
       <ActionRow autoFocus icon={Split} onClick={() => setDuplicate(true)}>It is a duplicate</ActionRow>
-      {REASONS.map(({ reason, icon, words, done }) => <ActionRow key={reason} icon={icon} disabled={change.isPending} onClick={() => close({ closeReason: reason }, done)}>{words(firstName(issue.reporter))}</ActionRow>)}
+      {REASONS.map(({ reason, icon, words }) => <ActionRow key={reason} icon={icon} disabled={change.isPending} onClick={() => close({ closeReason: reason }, 'closed')}>{words(firstName(issue.reporter))}</ActionRow>)}
     </div>
   );
 }

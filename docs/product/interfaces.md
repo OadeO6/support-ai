@@ -50,10 +50,15 @@ Everywhere else, code makes sure that what was said in a chat can't be found fro
 |---|---|---|
 | Messages, and files sent with them | Only those of this chat | Every chat |
 | What it learned about one chat | Only this chat | Every chat |
+| What waits for a yes | Where it was said, and where it is asked | All |
+| Instructions | The project's and this chat's | All |
 | Issues, with their details, notes and files | All | All |
+| What it said about an issue | That it said something. The words only in the chat where it said them | All |
 | What it did and why | No | Yes |
 
-So a file can be opened from another chat once it is on an issue.
+So a file can be opened from another chat once it is on an issue. The assistant never puts one there because of a note in its own memory.
+
+At night it looks back over what was said in groups, and in the chat an issue came from. What is said in someone's private chat is learned right there, with them, or not at all.
 
 ## What is set for each one
 

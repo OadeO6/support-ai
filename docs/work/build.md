@@ -6,18 +6,17 @@ Updated 2026-12-23. Code and documents. The plan for the whole product is in [to
 
 | Piece | Status |
 |---|---|
-| Signing in, projects, and the Issues pages | Built and tested on branch `build`. Compared with the drawings twice. An independent reviewer is reading it |
-| What is said in one chat stays there | Fixed and tested. Before this, a group could reach the admin's terminal and private chats through the bot |
-| The Assistant page | Runs, on a computer and a phone. The design session compares it. Still missing: the search in the conversation, and the panel beside other pages |
+| Signing in, projects, and the Issues pages | Built and tested on branch `build`. Compared with the drawings twice. An independent reviewer read it and found 25 things. All but the ones under "later" are fixed |
+| What is said in one chat stays there | Fixed and tested. Everything the AI reads now goes through one place, `src/agent/sight.ts`, because the first fix left six ways open |
+| The Assistant page | Built, with the search and the panel beside other pages. The design session's 12 points are done. A second reviewer reads it |
 | Quiet hours | What was learned, and questions about something risky, now wait until they are over. Whoever writes at night is still answered |
 
 To look at the pages with made-up data: `npm run build`, then `node tests/dashboard/sample.ts 4799` on this branch. For the real thing: `support web`.
 
 ## Next
 
-1. Fix what the reviewer finds, then merge into `main` and show the owner
-2. The rest of the Assistant
-3. Interfaces and Instructions with the draft, then Settings with publishing, then People and Learned
+1. Fix what the second reviewer finds, then merge into `main` and show the owner
+2. Interfaces and Instructions with the draft, then Settings with publishing, then People and Learned
 
 ## Open questions
 
@@ -37,6 +36,9 @@ To look at the pages with made-up data: `npm run build`, then `node tests/dashbo
 - Until a chat app works, no project can be published. The page has to say so
 - When the assistant asks the admin something on the web while they are on another page, nothing in the menu shows it yet
 - "Edit" and "See it in the text" on a draft, with the Instructions page
+- On the word of someone outside the team, the assistant can still take back "urgent", a title or a label the team set
+- ESLint with the rules for React hooks
+- Queries in the address are not type-checked, because the server doesn't describe them (`as never` in the pages' `data.ts`)
 - One box for every link: a new person, a new password, and from the assign menu
 - After assigning with the keyboard, the card moves and the place in the list is lost
 
@@ -52,6 +54,8 @@ To look at the pages with made-up data: `npm run build`, then `node tests/dashbo
 | Worked in the folder that runs the owner's `support` command | Own branch and folder. Main gets finished work only |
 | Save buttons that sent nothing, which no screenshot shows | A `Button` in a form needs `type="submit"`. A test presses every button |
 | Called a failing test "too quick" | Look at what really happened. It had found that typing after a drop was lost |
+| Decided in nine places what a chat may see | Decide it once, in `sight.ts`, and read only through that |
+| Sent whole lists from a page, so two people at once lost one change | Send only what someone changed |
 | Held back what was learned, but not the messages it came from | For each thing kept private, list every way to reach it, and test each |
 
 ## Done

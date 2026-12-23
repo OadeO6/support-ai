@@ -15,7 +15,7 @@ import { chatWith, confirmers, ownLine, teamPlace } from './places.ts';
 import { systemPrompt } from './prompt.ts';
 import { sightOf } from './sight.ts';
 import type { Session, Store } from './store.ts';
-import { buildTools, issueText, type RunContext } from './tools.ts';
+import { buildTools, issueText, type RunContext } from './tools/index.ts';
 import { droppedLine, issueLine, itemLine, messageLine, pdfText, plain, playbookText, restingOn, who, type Looks } from './view.ts';
 
 /** Something other than a new message that the bot should look at. */
