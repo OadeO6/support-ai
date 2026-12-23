@@ -15,7 +15,7 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 ## Next
 
 1. The owner looks at the Assistant and the set-up pages
-2. Compare what is built. Issues are done. The Assistant page is compared, twelve points are sent
+2. Compare what is built. Issues are done. The Assistant page is compared twice, four small points are left
 3. Then Interfaces and Instructions, Settings, People and Learned, as they come
 
 ## Open questions
@@ -25,6 +25,8 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 
 ## Answered
 
+- **The panel in a narrower window:** Filter and Display keep only their icons. Under 1024 wide there is no panel, the button opens the Assistant page.
+- **Search in the conversation** is a small menu from the icon, like the other search menus (52:4938).
 - **The panel beside a page** opens from "Ask about this" and from a small button on the Assistant row in the menu. It is the same conversation as on the page. A phone has no panel.
 - **A choice** such as "Work out a change" is a message of yours, and is said once.
 - **After a decision** a quiet line stays where the draft stood. What was said before never changes (52:4938).
@@ -85,6 +87,7 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 
 ## Done
 
+- 2026-12-23: the Assistant page compared a second time, the twelve points are right. The search in the conversation is drawn afterwards
 - 2026-12-23: the built Assistant page compared, also by using it. Added: what stays after a decision, and how the panel opens
 - 2026-12-23: drawings follow the owner's decision about separate conversations
 - 2026-12-23: the Assistant and set-up drawings are finished. Second set of built pages compared: the first twelve points are right
