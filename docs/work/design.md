@@ -6,24 +6,10 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 
 | Piece | Status |
 |---|---|
-| Issues, computer and phone (frames 1 to 6, 12 to 26) | Drawn. Checked against the code. Reviewed: 19 findings, being fixed |
-| Getting in: sign in, joining by link, projects (27 to 33, 37) | Drawn. Checked against the code. Reviewed, except 37 |
+| Issues, computer and phone (frames 1 to 6, 12 to 26, 38) | Drawn. Checked against the code. Reviewed, and all 19 findings dealt with. The reviewer is checking the fixes |
+| Getting in: sign in, joining by link, projects (27 to 33, 37) | The same |
 | Assistant, computer and phone (7, 34 to 36) | Drawn. Not reviewed yet |
 | Interfaces and instructions, computer (8 to 11) | Drawn. Checked against the code. No phone version |
-
-**Fixing now, from the review**
-
-- [x] One word, Assign. Cards say what is awaited. Neutral avatars. Same facts on every screen
-- [x] Duplicates: the same person's issues come first, and the newer one is closed
-- [ ] A resolved and a closed issue, with Reopen, and the "..." menu
-- [ ] Loading, couldn't load, not saved, somebody else changed it
-- [ ] Phone issue page: labels, urgent, helpers, related, all activity, Undo
-- [ ] Undo on activity rows that changed something
-- [ ] Waiting for: "Add it" on a missing detail, asking for a detail, adding one to an issue that waits for nothing
-- [ ] The board with 60 issues, a list grouped by person, "Show more", Group by on the phone
-- [ ] What a team member who isn't the admin sees
-- [ ] The rental example: one person reporting for several flats
-- [ ] A mark on details that are only for the team
 
 ## Next
 
@@ -37,14 +23,15 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 | Asked | Question | Without an answer |
 |---|---|---|
 | The owner, twice | One shared conversation for web, terminal and their WhatsApp? | Built as drawn, shared, and easy to switch back |
-| Main session, 14:52 | Will related issues have their own data, with the assistant's suggestion? | Drawn as `issue.md` says |
-| Main session, 14:52 | Choosing which lessons a new project brings: now or later? | Left out of the drawing, written under Later |
-| Main session, 14:52 | Can the assistant wait with telling people until Undo is over? | Undo is drawn. Nothing on the page promises who is told |
+
+## Answered
+
+- **Related issues** come from the assistant's memory, with one line saying why. A link is just there. The team can add or remove one, and nothing has to be confirmed.
+- **Undo and telling people:** the assistant waits until the ten seconds are over.
+- **Several approvals** can be open at once. "Mark approved" and "Clear" belong to one of them.
 
 ## Found, for later
 
-- `dashboard.md` says only the team lead assigns other people's issues. The brief says anyone on the team. The brief is newer.
-- `approvals.md` puts asking approvers under Later, but the assistant already does it.
 - Choosing lessons when a project starts from another one.
 
 ## Mistakes not to repeat
@@ -59,10 +46,11 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 | Showed facts the code doesn't keep (length of a voice note, a pause date, "usually handles these") | Check `api.ts` first, or ask |
 | Examples that broke our own rules, or disagreed between screens | One set of made-up facts for all screens |
 | Several words for one thing (assign, give) | One word, the one in the documents |
-| Changed a layer by its name when two layers had that name | Find it inside its own frame |
+| Changed a layer by its name when two layers had that name. Twice | Find it inside its own frame, count the matches first, and look at every screen it could touch |
 
 ## Done
 
+- 2026-12-23: the review of Issues. Added finished issues with Reopen, the "..." menu, loading and failing, 60 issues, a list by person, and a team member's view
 - 2026-12-23: old design deleted, as the owner asked. The file's version history still has it
 - 2026-12-23: colours, text sizes, icons and parts, light and dark
 - 2026-12-23: sitemap, and what happens when somebody corrects the assistant
