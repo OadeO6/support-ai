@@ -3,10 +3,13 @@ import {
   Container, Editor, fuzzyFilter, isKeyRelease, Loader, Markdown, matchesKey, Spacer, Text,
   type AutocompleteItem, type AutocompleteProvider,
 } from '@earendil-works/pi-tui';
-import { appendFileSync, readFileSync, readdirSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, extname, join, resolve } from 'node:path';
 import { openApp, type App } from '../app.ts';
 import type { IncomingFile, Interface } from '../interfaces/index.ts';
+import { advice, draftText, type Draft } from '../knowledge/index.ts';
 import type { Project } from '../projects/index.ts';
 import { filesFor, home, TYPES } from './complete.ts';
 import { DATA, loadModels, saveOrder } from './config.ts';
@@ -68,7 +71,7 @@ function readFile(rest: string): { file: IncomingFile; text: string } {
 }
 
 /** Whoever makes a project becomes its admin, and its terminal comes with it. */
-async function makeProject(app: App, screen: Screen, wanted = ''): Promise<Project | undefined> {
+async function makeProject(app: App, screen: Screen, wanted = ''): Promise<{ project: Project; together: boolean } | undefined> {
   const others = app.projects.list();
   const me = others[0] && adminOf(app, others[0].id);
   const taken = (title: string) => (findProject(others, title) ? 'There is already a project with that name.' : undefined);
@@ -80,7 +83,8 @@ async function makeProject(app: App, screen: Screen, wanted = ''): Promise<Proje
   if (!botName) return undefined;
   const from = await screen.choose('What should its instructions start from?', [
     { value: 'camp', label: "The camp's draft", about: 'Ticket support for a camp, ready to adjust' },
-    { value: 'empty', label: 'Nothing', about: 'It learns from what you tell it' },
+    { value: 'together', label: 'Work them out together', about: 'It asks what you need, then writes a draft' },
+    { value: 'empty', label: 'Nothing for now', about: 'It learns from what you tell it' },
   ], others.length ? 1 : 0);
   if (!from) return undefined;
   const project = app.projects.create({ name: title, botName }, { name, about: me?.about ?? 'Owner of the project', ...(me?.userId && { id: me.userId }) });
@@ -88,8 +92,33 @@ async function makeProject(app: App, screen: Screen, wanted = ''): Promise<Proje
     const files = (readdirSync(TEMPLATE, { recursive: true }) as string[]).filter((file) => file.endsWith('.md'));
     app.knowledge(project.id).load(Object.fromEntries(files.map((file) => [file, readFileSync(join(TEMPLATE, file), 'utf8')])), { actor: { kind: 'person', personId: adminOf(app, project.id).id }, source: 'terminal' });
   }
-  return project;
+  return { project, together: from === 'together' };
 }
+
+const PARTED = /^=====\s*(.+?)\s*=====$/m;
+/** All of a draft as one text, to change by hand, and back. */
+export const toEdit = (docs: Draft['docs']) => `Change anything below, then save and close. Keep the lines with =====. Emptying a part removes that document.\n\n${Object.keys(docs).sort().map((path) => `===== ${path} =====\n${docs[path]}`).join('\n')}`;
+export function fromEdit(text: string): Draft['docs'] {
+  const [, ...parts] = text.replace(/\r/g, '').split(new RegExp(PARTED, 'm'));
+  return Object.fromEntries(Array.from({ length: parts.length / 2 }, (_, i) => [parts[i * 2]!, parts[i * 2 + 1]!]));
+}
+/** Opens the person's own text editor. */
+async function editByHand(text: string): Promise<string> {
+  const folder = mkdtempSync(join(tmpdir(), 'support-draft-'));
+  const file = join(folder, 'draft.md');
+  try {
+    writeFileSync(file, text, { mode: 0o600 });
+    const [program = 'nano', ...args] = (process.env.VISUAL || process.env.EDITOR || 'nano').split(/\s+/);
+    await new Promise<void>((done, fail) => {
+      const child = spawn(program, [...args, file], { stdio: 'inherit' });
+      child.on('error', () => fail(new Error(`The text editor "${program}" could not be opened. Set EDITOR to the one you use.`)));
+      child.on('exit', (code) => (code === 0 ? done() : fail(new Error('The editor was closed with a problem, so nothing was changed.'))));
+    });
+    return readFileSync(file, 'utf8');
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+}
+
+const TOGETHER = 'Help me work out your instructions.';
 
 type Command = {
   name: string; about: string; group: 'This project' | 'Projects' | 'Chat';
@@ -101,7 +130,7 @@ type Command = {
 };
 
 /** The whole visit, until the person leaves. The folder and saving are given, so it can be tested. */
-export async function conversation(app: App, screen: Screen, options: { project?: string; makeNew?: boolean }, folder = DATA, saveModels = saveOrder): Promise<void> {
+export async function conversation(app: App, screen: Screen, options: { project?: string; makeNew?: boolean }, folder = DATA, saveModels = saveOrder, edit = editByHand): Promise<void> {
   let here!: { project: Project; chat: Interface; name: string };
   let heard = 0;
   let waiting: { since: number; heard: number; still: number } | undefined;
@@ -122,7 +151,7 @@ export async function conversation(app: App, screen: Screen, options: { project?
     if (!here) return;
     const { project } = here;
     const unread = [...elsewhere].flatMap(([id, n]) => (n ? [`${app.projects.get(id)?.name}: ${n} new`] : []));
-    const parts = [bold(project.name), ...(projects().length > 1 && defaultOf(projects(), folder)?.id === project.id ? ['default'] : []), stateText(project), shortModel(app.accounts.order()[0]!), ...unread.map(warn)];
+    const parts = [bold(project.name), ...(projects().length > 1 && defaultOf(projects(), folder)?.id === project.id ? ['default'] : []), stateText(project), shortModel(app.accounts.order()[0]!), ...(Object.keys(app.knowledge(project.id).draft()?.docs ?? {}).length ? [warn('draft: /draft')] : []), ...unread.map(warn)];
     footer.setText(instead ?? dim(`${parts.join(' · ')} · / for commands`));
     screen.tui.requestRender();
   };
@@ -133,7 +162,7 @@ export async function conversation(app: App, screen: Screen, options: { project?
     screen.add(part);
   };
   const watch = (project: Project) => app.terminal.watch(project.id, (text) => {
-    if (here?.project.id === project.id) { heard++; showBot(text); return; }
+    if (here?.project.id === project.id) { heard++; showBot(text); showFooter(); return; }
     elsewhere.set(project.id, (elsewhere.get(project.id) ?? 0) + 1);
     showFooter();
   });
@@ -144,7 +173,7 @@ export async function conversation(app: App, screen: Screen, options: { project?
     waiting = undefined;
     screen.title(`${project.name} · ${project.botName}`);
     const only = { draft: 'It works only here until you publish the project.', paused: 'The project is paused, so it works only here.' }[project.state as string];
-    screen.note(`${accent('◆')} ${bold(safe(project.botName))} ${dim(`in ${safe(project.name)}`)}\n${dim(`  ${only ? `${only} ` : ''}Ask it anything, or type / for commands.`)}`);
+    screen.note(`${accent('◆')} ${bold(safe(project.botName))} ${dim(`in ${safe(project.name)}`)}\n${dim(`  ${only ? `${only} ` : ''}Ask it anything, or type / for commands.`)}${app.knowledge(project.id).docs().length ? '' : `\n${dim('  It has no instructions yet.')} ${accent('/instructions')} ${dim('works them out with you.')}`}`);
     const history = app.interfaces.history(project.id, here.chat.id, { limit: 100 });
     for (const m of history) if (m.from && m.text) editor.addToHistory(m.text);
     // What was said last, and anything it wrote since.
@@ -183,11 +212,52 @@ export async function conversation(app: App, screen: Screen, options: { project?
   };
   const projectItems = () => projects().map((p) => ({ value: p.name, label: p.name, description: `${stateText(p)}${defaultOf(projects(), folder)?.id === p.id ? ' · default' : ''}` }));
   const create = async (name: string) => {
-    const project = await makeProject(app, screen, name);
-    if (!project) return;
-    if (projects().length === 1) setDefault(project, folder);
-    watch(project);
-    go(project);
+    const made = await makeProject(app, screen, name);
+    if (!made) return;
+    if (projects().length === 1) setDefault(made.project, folder);
+    watch(made.project);
+    go(made.project);
+    if (made.together) await say(TOGETHER);
+  };
+  /** Shows the draft and lets the person decide. What they accept is what is on the screen. */
+  const decide = async (): Promise<void> => {
+    const { project } = here;
+    const knowledge = app.knowledge(project.id);
+    const draft = knowledge.draft();
+    const paths = Object.keys(draft?.docs ?? {});
+    if (!draft || paths.length === 0) { screen.note(`${draft ? 'Nothing is written yet. Keep talking, or ask it for a draft.' : 'There is no draft.'} ${dim('Say what you would like to change, or use')} ${accent('/instructions')}`); return; }
+    const chats = app.interfaces.list(project.id);
+    screen.add(new Markdown(safe(draftText(draft, knowledge.read, (slug) => chats.find((c) => c.slug === slug)?.name)), 1, 0, textTheme));
+    const problems = advice(paths, (path) => draft.docs[path] ?? knowledge.read(path), chats.map((c) => c.slug));
+    if (problems.length) screen.note(`${bold('Worth a look')}\n${problems.map((p) => `  ${accent('•')} ${safe(p)}`).join('\n')}`);
+    const choice = await screen.choose('This is the draft. What would you like to do?', [
+      { value: 'accept', label: 'Accept it', about: 'It takes effect now, in every chat' },
+      { value: 'talk', label: 'Leave it for now', about: 'It is kept. Say what to change, or come back later' },
+      { value: 'edit', label: 'Edit it by hand', about: 'Opens your text editor' },
+      { value: 'drop', label: 'Throw it away', about: 'Your instructions stay as they are' },
+    ], 1);
+    if (!choice || choice === 'talk') return;
+    const mine = { actor: { kind: 'person' as const, personId: adminOf(app, project.id).id }, source: 'terminal' };
+    const same = () => JSON.stringify([knowledge.draft()?.docs, knowledge.draft()?.assumed]) === JSON.stringify([draft.docs, draft.assumed]);
+    if (choice === 'edit') {
+      const text = toEdit(draft.docs);
+      let changed = text;
+      await screen.lend(async () => { changed = await edit(text); });
+      if (changed === text) { screen.note(dim('Nothing was changed.')); return decide(); }
+      if (!same()) throw new Error('The draft changed while you were editing, so yours was not saved. Look at it again with /draft.');
+      const docs = fromEdit(changed);
+      if (Object.keys(docs).length === 0) throw new Error('The lines with ===== are gone, so nothing was saved.');
+      knowledge.saveDraft({ docs });
+      return decide();
+    }
+    if (choice === 'drop') {
+      if (await screen.choose('Throw the draft away? This can\'t be undone.', [{ value: false, label: 'Keep it' }, { value: true, label: 'Throw it away' }])) { knowledge.dropDraft(mine); screen.note('The draft is gone. Your instructions are as they were.'); }
+    } else {
+      if (!same()) throw new Error('The draft changed while you were reading. Look at it again with /draft.');
+      knowledge.acceptDraft(mine);
+      screen.note(`${good('✔')} In effect now. ${dim('The older versions are kept.')}`);
+    }
+    showFooter();
   };
   const modelChoices = async () => {
     const names = new Map(app.accounts.models.getProviders().map((p) => [p.id, p.name]));
@@ -210,6 +280,8 @@ export async function conversation(app: App, screen: Screen, options: { project?
       ];
       screen.note(groups.filter(([, items]) => items.length).map(([title, items]) => `${bold(safe(title))}\n${items.map((i) => `  ${accent('•')} ${safe(i.text)}`).join('\n')}`).join('\n') || dim('Nothing yet.'));
     } },
+    { name: 'instructions', group: 'This project', hint: '[what to change]', about: 'Work out together how it should behave', run: (rest) => say(rest ? `About your instructions: ${rest}` : TOGETHER) },
+    { name: 'draft', group: 'This project', about: 'See, accept or edit the draft of its instructions', run: decide },
     { name: 'file', group: 'This project', hint: '<file> [message]', about: 'Send a picture, PDF or text file', complete: (typed) => filesFor(typed, process.env.SUPPORT_CWD ?? '.'), run: (rest) => { const { file, text } = readFile(rest); return say(text, [file]); } },
     { name: 'project', group: 'Projects', hint: '[name]', aliases: ['projects', 'switch'], about: 'Switch to another project', complete: (typed) => fuzzyFilter(projectItems(), typed, (p) => p.label), run: async (rest) => {
       if (rest) return go(named(rest));
@@ -325,17 +397,21 @@ export async function conversation(app: App, screen: Screen, options: { project?
   // ---- The visit
 
   for (const project of projects()) watch(project);
+  let together = false;
   let first = options.makeNew ? undefined : options.project ? named(options.project) : defaultOf(projects(), folder);
   if (!first) {
     screen.note(projects().length ? bold('A new project') : `${bold('Welcome.')} A few questions, and you can start talking to the bot.`);
-    first = await makeProject(app, screen, options.makeNew ? options.project : '');
-    if (!first) return;
+    const made = await makeProject(app, screen, options.makeNew ? options.project : '');
+    if (!made) return;
+    first = made.project;
+    together = made.together;
     if (projects().length === 1) setDefault(first, folder);
     watch(first);
   }
   screen.setHome(box, editor);
   app.engine.start();
   go(first);
+  if (together) await say(TOGETHER);
   const looking = setInterval(look, 100);
   await left;
   leaving = true;

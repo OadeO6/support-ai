@@ -5,6 +5,7 @@ import type { ChatEvent, Interface, Interfaces, Message } from '../interfaces/in
 import type { Knowledge } from '../knowledge/index.ts';
 import type { Media } from '../media/index.ts';
 import type { Projects } from '../projects/index.ts';
+import type { Skill } from '../skills/index.ts';
 import { afterQuietHours, duration, localDate, localMinute, minuteOfDay, shortTime, validTimeZone, type Clock } from '../shared/time.ts';
 import type { WakeUp, WakeUps } from '../wakeups/index.ts';
 import { lookBackOnIssue, lookBackOnDay, type LookBackParts } from './look-back.ts';
@@ -39,7 +40,7 @@ export type EngineOptions = {
 
 export type Parts = {
   projects: Projects; interfaces: Interfaces; board: (project: string) => Board; knowledge: (project: string) => Knowledge;
-  wakeups: WakeUps; accounts: Accounts; store: Store; media: Media; clock: Clock;
+  wakeups: WakeUps; accounts: Accounts; store: Store; media: Media; skills: Skill[]; clock: Clock;
 };
 
 const WHY = { limit: 'the usage limit is reached', login: 'an account needs to be signed in again', temporary: 'the service is not responding' };
@@ -225,7 +226,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       if (material) {
         const context: RunContext = {
           project: id, chat: material.chat, interfaces, board: input.board, knowledge: input.knowledge, people: input.people, wakeups, clock, media: parts.media,
-          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
+          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, skills: [], records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
         };
         const thought = await think({
           accounts, candidates, thinking, maxSteps: maxSteps * 2, sessionId: `${id}-look-back`, system: material.system, history: [], tools: buildTools(context),
@@ -307,7 +308,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const triggers = s.triggers.splice(0);
     const all = interfaces.history(id, chat.id, session.handled ? { after: session.handled, limit: NEW_MESSAGES } : { limit: 30 });
     // Its own messages from this session are already in the transcript. Those sent here from another chat are not.
-    const own = new Set(session.transcript.flatMap((m) => (m.role === 'toolResult' && m.toolName === 'send_message' ? [JSON.stringify(m.content).match(/Sent as (m\d+)/)?.[1]] : [])));
+    const own = new Set(session.transcript.flatMap((m) => (m.role === 'toolResult' && ['send_message', 'show_draft'].includes(m.toolName) ? [JSON.stringify(m.content).match(/Sent as (m\d+)/)?.[1]] : [])));
     const news = all.filter((m) => !own.has(m.id));
     if (!news.some((m) => m.from) && triggers.length === 0) return true;
     if (all.length === NEW_MESSAGES) s.again = true;
@@ -321,12 +322,13 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const files = await collectFiles(id, news);
     const candidates = accounts.candidates({ images: files.images.length > 0 });
     const startedAt = clock.now().toISOString();
+    const skills = parts.skills.filter((s) => s.where === 'everywhere' || chat.builtIn);
 
     let model: Model<Api> | undefined = candidates[0];
     const context: RunContext = {
       project: id, chat, interfaces, board, knowledge, people, wakeups, clock, media: parts.media, links, look,
       events: new Set(triggers.map((t) => t.source).filter((source) => !source.startsWith('m'))),
-      seesImages: () => model?.input.includes('image') === true, lookingBack: false, records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
+      seesImages: () => model?.input.includes('image') === true, lookingBack: false, skills, records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
     };
     const saw = situation({ chat, news, triggers, board, knowledge, context, look, files: files.texts });
     const prompt: UserMessage = { role: 'user', content: [
@@ -336,7 +338,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     ], timestamp: Date.now() };
     const thought = await think({
       accounts, candidates, thinking, maxSteps, sessionId: `${id}-${chat.id}`, history: withSummary(session), prompt, tools: buildTools(context),
-      system: systemPrompt({ project, chat, chats: interfaces.list(id).map((c) => ({ ...c, silent: !interfaces.live(c) })), people, knowledge }), onModel: (m) => { model = m; }, stopped: () => stopped,
+      system: systemPrompt({ project, chat, chats: interfaces.list(id).map((c) => ({ ...c, silent: !interfaces.live(c) })), people, knowledge, skills }), onModel: (m) => { model = m; }, stopped: () => stopped,
     });
     const endedAt = clock.now().toISOString();
     if (thought.finished || candidates.length > 0) store.addRun({ project: id, interfaceId: chat.id, startedAt, endedAt, saw: saw.now + saw.news, ...record(thought) });
@@ -362,6 +364,19 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     if (told.delete(id)) await alert(id, "I'm back, and I've caught up with what I missed.");
     if (next.transcript.reduce((sum, m) => sum + tokens(m), 0) > compactAbove) await compact(chat, look.timeZone);
     return true;
+  };
+
+  /** Work on the instructions can stop and go on another day, so where it stands is always in view. */
+  const draftState = (knowledge: Knowledge): string[] => {
+    const draft = knowledge.draft();
+    if (!draft) return [];
+    const paths = Object.keys(draft.docs).sort();
+    return [
+      'You are working on the instructions with the admin, using the skill "write-instructions". If you can\'t see that skill above, read it again before going on. None of this is in effect.',
+      `Written so far: ${paths.join(', ') || 'nothing'}.${paths.length ? ` ${draft.shownIn ? `They were shown exactly this in ${draft.shownIn}.` : 'They have not seen it as it is now.'}` : ''}`,
+      ...(draft.assumed.length ? ['Assumed:', ...draft.assumed.map((a) => `- ${a}`)] : []),
+      ...(draft.notes ? ['Your notes:', draft.notes] : []),
+    ];
   };
 
   /** Only what matters now is shown in full: issues linked to what just happened, and those of the people involved. */
@@ -403,6 +418,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
         + block('playbooks', books.map((b) => `${b.name}: ${plain(b.when, 200)}${types.includes(b.name) ? ' (shown below)' : ''}`))
         + block('playbooks_in_use', types.map((type) => playbookText(type, knowledge, timeZone)))
         + block('waiting_for_a_yes', proposed.map((i) => `${i.place} ${itemLine(i, timeZone)}. Not in effect.`))
+        + block('instructions_draft', chat.builtIn ? draftState(knowledge) : [])
         + block('issues_in_focus', shown.map((n) => issueText(context, n)))
         + block('other_open_issues', [...others.slice(0, 40).map((i) => issueLine(i, people)), ...(others.length > 40 ? [`…and ${others.length - 40} more. Use search.`] : [])])
         + block('your_wake_ups', pending.map((w) => `${w.id} due ${shortTime(w.due, look.timeZone)}${w.issue ? ` about #${w.issue}` : ''}: ${plain(w.reason, 200)}`))
@@ -445,7 +461,8 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   /** The state shown in a run is out of date by the next one, so only the events themselves stay in the transcript. */
   const trimmed = (message: AiMessage, prompt: UserMessage, news: string): AiMessage => {
     if (message === (prompt as AiMessage) || (message.role === 'user' && Array.isArray(message.content) && message.content[0]?.type === 'text' && message.content[0].text.endsWith(news))) return { role: 'user', content: news, timestamp: message.timestamp };
-    if (message.role !== 'toolResult') return message;
+    // A skill in use has to stay readable for as long as the conversation it is used in.
+    if (message.role !== 'toolResult' || message.toolName === 'read_skill') return message;
     return { ...message, content: message.content.map((c) => (c.type === 'image' ? { type: 'text' as const, text: '[image, seen earlier]' } : c.text.length > 1500 ? { ...c, text: `${c.text.slice(0, 1500)}… [cut]` } : c)) };
   };
   const withSummary = (session: Session): AiMessage[] => {

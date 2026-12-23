@@ -5,6 +5,21 @@ import type { Change } from '../shared/change.ts';
 export type Doc = { path: string; content: string; version: number; at: string; by: string };
 export type Rule = { id: string; name: string; path: string };
 
+/** Instructions being worked out with the admin. One for each project, and never in effect until they accept it. */
+export type Draft = {
+  /** Only what would change, by path. Empty text would remove that document. */
+  docs: Record<string, string>;
+  /** What the bot decided without being told. */
+  assumed: string[];
+  /** The bot's own notes on what the admin wants and what is still open, so it can carry on another day. */
+  notes: string;
+  at: string;
+  /** The message that showed the admin exactly this. Null if the draft, or what it would replace, has changed since. */
+  shownIn: string | null;
+  /** What they were last shown, if what it would replace is still the same. Null if they have seen nothing yet. */
+  seen: { docs: Record<string, string>; assumed: string[] } | null;
+};
+
 // ---- Memory: what the bot keeps for itself. The same format at every level. See docs/architecture/memory.md.
 
 /** Whose memory it is. A playbook is a memory too: its items are the steps for handling one kind of issue. */
@@ -62,6 +77,16 @@ export interface Knowledge {
   /** Admin only. Adds every file of a template, keyed by path. */
   load(files: Record<string, string>, change: Change): void;
   export(): Record<string, string>;
+
+  draft(): Draft | undefined;
+  /** Adds to the draft, or starts one. A document given as null goes back to how it is now. Nothing takes effect. */
+  saveDraft(part: { docs?: Record<string, string | null>; assumed?: string[]; notes?: string }): Draft;
+  draftShown(message: string): void;
+  /** Admin only. When the word comes from a message, it must be later than the one that showed exactly this draft. */
+  acceptDraft(change: Change): string[];
+  /** Admin only. */
+  dropDraft(change: Change): void;
+
   /** Rules and guardrails that apply in one chat. */
   rules(chat?: string): Rule[];
   /** A value from the timings, the chat's own first. */

@@ -88,7 +88,7 @@ program.command('accounts').argument('[models...]').option('--sign-out <account>
 
 program.commandsGroup('Testing:');
 program.command('practice').description('play anyone in a made-up camp').action(() => script('../../tests/live/practice.ts', []));
-program.command('try').usage('[learn | owner | numbers] [options]').argument('[what...]').description('play the test stories with a real AI')
+program.command('try').usage('[learn | owner | interviews | numbers] [options]').argument('[what...]').description('play the test stories with a real AI')
   .option('--times <n>', 'play each several times').option('--model <name>', 'use another model').option('--details', 'show every step')
   .action((what: string[], o: { times?: string; model?: string; details?: boolean }) => script('./try.ts', [...what, ...(o.times ? ['--times', o.times] : []), ...(o.model ? ['--model', o.model] : []), ...(o.details ? ['--details'] : [])]));
 program.command('test').description('check the code').action(() => {

@@ -23,7 +23,7 @@ function instructions(): Record<string, string> {
 }
 
 /** A published camp project on a pretend WhatsApp, run by a real AI. Time can be skipped. */
-export async function openWorld(models: Models, modelOrder: string[], aiTurn?: () => Promise<void>) {
+export async function openWorld(models: Models, modelOrder: string[], aiTurn?: () => Promise<void>, start: 'camp' | 'empty' = 'camp') {
   let time = Date.parse('2026-12-22T09:00:00Z');
   const app = openApp({ models, modelOrder, ...(aiTurn && { aiTurn }), clock: { now: () => new Date(time) }, engine: { settleMs: 30, maxWaitMs: 200, retryMs: [3_600_000] } });
   const chat = fakeChat();
@@ -44,7 +44,7 @@ export async function openWorld(models: Models, modelOrder: string[], aiTurn?: (
   app.projects.update(project, { alertsTo: team.id });
   app.projects.setState(project, 'published');
   const byAdmin: Change = { actor: { kind: 'person', personId: admin.id }, source: 'dashboard' };
-  app.knowledge(project).load(instructions(), byAdmin);
+  if (start === 'camp') app.knowledge(project).load(instructions(), byAdmin);
   app.engine.start();
 
   const story: string[] = [];
@@ -78,6 +78,17 @@ export async function openWorld(models: Models, modelOrder: string[], aiTurn?: (
       await app.terminal.say(project, 'Sam', text);
       await settle();
       return answers.slice(before).join('\n');
+    },
+    /** What another AI, playing a person, says next in a private conversation with the bot. */
+    async playedBy(who: string, talk: { bot: boolean; text: string }[]) {
+      await aiTurn?.();
+      const lines = talk.map((t) => `${t.bot ? 'ASSISTANT' : 'YOU'}: ${t.text}`).join('\n\n');
+      for (const model of app.accounts.candidates({ images: false })) {
+        const answer = await models.completeSimple(model, { systemPrompt: who, messages: [{ role: 'user', content: `The conversation so far:\n\n${lines || '(nothing yet)'}\n\nWrite only your next message.`, timestamp: Date.now() }] });
+        const text = answer.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n').replace(/^YOU:\s*/, '').trim();
+        if (answer.stopReason === 'stop' && text) return text;
+      }
+      throw new Error('The person could not be played.');
     },
     app, project, ids, story, chat, board: app.board(project), knowledge: app.knowledge(project),
     /** Says something and waits for the bot to finish. Returns the message ID, to reply or react to. */

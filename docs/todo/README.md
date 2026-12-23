@@ -15,12 +15,12 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 |---|---|---|---|
 | 1 | Bot engine | Done | Built, with memory, learning and a terminal for every project. Tested with a real AI |
 | 2 | Simulator | Agreed in words. Screens needed | Not started. A simple practice chat exists in the terminal |
-| 3 | Dashboard | Agreed in words. Screens needed | The board, accounts, projects and people work underneath. No pages |
+| 3 | Dashboard | [Drawn in Figma](../product/dashboard-design.md), second round under way | The board, accounts, projects and people work underneath. No pages |
 | 4 | Inspector | Agreed in words. Screen needed | What the bot did is recorded, and the admin can ask the bot about it. No separate session yet |
 | 5 | WhatsApp connection | Mostly done | Not started |
 | 6 | Running it for real | To decide | Not started |
 | 7 | Going live with the camp | Draft instructions exist | Needs the team's input |
-| 8 | Skills, tools and connections | Shape agreed. Details to discuss | The bot's own tools and playbooks work. No outside connections, and no skills shared between projects |
+| 8 | Skills, tools and connections | Shape agreed. Details to discuss | The bot's own tools, playbooks and general skills work. No outside connections |
 
 ## 1. Bot engine: what is left
 
@@ -55,7 +55,7 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 
 **Screens for the admin:** new project, people, interfaces, instruction editor, what the bot has learned, wake-ups, AI accounts, project settings.
 
-- [ ] Design in Figma, phone first, then approval
+- [ ] Design in Figma, phone first, then approval. Sitemap, page flow and key pages are drawn
 - [ ] Board and issue pages
 - [ ] Setting up a project from start to published
 - [ ] Instruction editor with older versions and templates
@@ -96,7 +96,7 @@ See [tools and connections](../architecture/connections.md) and [extending](../a
 
 - [x] The bot's own tools: board, messages, reactions, search, memory, learning, wake-ups
 - [x] Playbooks for each kind of issue, in each project
-- [ ] General skills that every project can use
+- [x] General skills that every project can use. The first helps the admin [write their instructions](../product/instructions/writing-with-the-bot.md)
 - [ ] Connections to outside systems, each with its own login, per project
 - [ ] Choosing which tools may be used in which chat
 - [ ] The first connection: looking things up on our ticket platform, through its API

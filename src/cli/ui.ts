@@ -120,6 +120,11 @@ export class Screen {
       this.swap(box, input);
     });
   }
+  /** Hands the whole window to another program, such as a text editor, and takes it back afterwards. */
+  async lend(use: () => Promise<void>) {
+    this.tui.stop();
+    try { await use(); } finally { this.tui.start(); this.tui.requestRender(true); }
+  }
   async stop() {
     this.bottom.clear(); this.status.clear();
     this.tui.requestRender();

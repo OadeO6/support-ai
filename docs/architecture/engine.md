@@ -49,8 +49,22 @@ The [command line](command-line.md) opens it: `support` on its own.
 
 - It has its own [adapter](chat-adapters.md). The same engine, memory and rules apply as in any chat.
 - In a private chat the bot always answers. In a group it may stay quiet.
-- It can do what the admin asks: update issues, write in another chat, remember, remind. It can't change the instructions people wrote, and says where to change them.
+- It can do what the admin asks: update issues, write in another chat, remember, remind. It can't change the instructions people wrote by itself, but it can [work out a change with the admin](#working-out-instructions).
 - The bot runs only while this window is open, until it [runs as a service](../todo/README.md#6-running-it-for-real). Reminders that came due while it was closed arrive when it is opened. Only one copy can run on the same data.
+
+## Working out instructions
+
+The design is in [writing with the bot](../product/instructions/writing-with-the-bot.md). How to hold the conversation is in the skill, `skills/write-instructions/`.
+
+Each project has at most one draft, kept apart from the instructions in effect. It holds the documents that would change, what was assumed, and the bot's notes on what the admin wants. The bot always sees where the draft stands, so work can stop and go on another day.
+
+| What code makes sure of | How |
+|---|---|
+| The admin accepts exactly what they saw | Code writes out the changes, and remembers which message showed them. A yes counts only if it is the admin's own message, sent later, and neither the draft nor what it replaces has changed since |
+| Only the admin, only privately | The tools exist only in the project's terminal |
+| Showing it again stays short | After the first time, only what is different since they last saw it |
+| Common mistakes are noticed | A rule without a situation or an action, a number used twice, a timing that doesn't exist, a chat that isn't added, too many rules. This is advice and doesn't block |
+| Nothing is lost | Accepting makes a new version. Older ones are kept |
 
 ## When the AI is unavailable
 
@@ -60,5 +74,5 @@ It moves to the next account and carries on from the same step. If none work, it
 
 - `support practice` lets you play Ada, the group lead or others in a made-up camp, and skip time. Nothing is kept.
 - `support test` checks the code with a pretend AI.
-- `support try` plays the [camp's examples](../../templates/camp/interfaces/support-group/examples.md) with a real AI, skipping the waiting. `support try learn` plays the learning stories, which run over several days, and `support try owner` the owner's questions. `support try 4 5 --details` plays only those and shows each step. `--model provider/model` compares models.
+- `support try` plays the [camp's examples](../../templates/camp/interfaces/support-group/examples.md) with a real AI, skipping the waiting. `support try learn` plays the learning stories, which run over several days, `support try owner` the owner's questions, and `support try interviews` working out instructions with an admin played by another AI, which holds back what it isn't asked about. `support try 4 5 --details` plays only those and shows each step. `--model provider/model` compares models.
 - Accounts are [connected](../providers/connecting.md) with `support login`.

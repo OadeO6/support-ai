@@ -17,7 +17,8 @@
 
 ## In the chat
 
-- **`/`** opens the commands: `/board`, `/memory`, `/file`, `/project`, `/new`, `/default`, `/model`, `/clear`, `/help` and `/quit`.
+- **`/`** opens the commands: `/board`, `/memory`, `/instructions`, `/draft`, `/file`, `/project`, `/new`, `/default`, `/model`, `/clear`, `/help` and `/quit`.
+- **`/instructions`** starts [working out the instructions together](../product/instructions/writing-with-the-bot.md). Saying it in your own words does the same. **`/draft`** shows the draft, to accept it, edit it in your own text editor (`EDITOR`), or throw it away.
 - **Tab** completes a command, then its project, model or file. **`#`** lists open issues and **`@`** lists people.
 - **Up and down** go through what was typed before, also from earlier visits. **Shift+Enter** or Alt+Enter adds a line. Lines pasted together stay one message.
 - All projects run while the chat is open. The line at the bottom says when another project has something new.

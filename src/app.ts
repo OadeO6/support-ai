@@ -15,6 +15,7 @@ import { Refused } from './shared/change.ts';
 import { openDb } from './shared/db.ts';
 import { diskStore, memoryStore } from './shared/files.ts';
 import { realClock, type Clock } from './shared/time.ts';
+import { loadSkills } from './skills/index.ts';
 import { openWakeUps, wakeupsSchema } from './wakeups/index.ts';
 
 export type AppOptions = { /** Leave out to keep everything in memory. */ dataFolder?: string; models: Models; modelOrder: string[]; /** Waits until another AI call may start. */ aiTurn?: () => Promise<void>; clock?: Clock; engine?: EngineOptions };
@@ -55,7 +56,7 @@ export function openApp({ dataFolder, models, modelOrder, aiTurn, clock = realCl
   };
   const wakeups = openWakeUps(db, clock);
   const accounts = openAccounts(models, modelOrder, () => clock.now().getTime(), aiTurn);
-  const engine = createEngine({ projects, interfaces, board, knowledge, wakeups, accounts, store: openStore(db), media: openMedia(files), clock }, engineOptions);
+  const engine = createEngine({ projects, interfaces, board, knowledge, wakeups, accounts, store: openStore(db), media: openMedia(files), skills: loadSkills(), clock }, engineOptions);
   return {
     db, users, projects, interfaces, terminal, board, knowledge, wakeups, accounts, engine,
     async close() {

@@ -5,16 +5,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { openApp } from '../../src/app.ts';
-import { conversation } from '../../src/cli/chat.ts';
+import { conversation, fromEdit, toEdit } from '../../src/cli/chat.ts';
 import { Screen } from '../../src/cli/ui.ts';
 import { done, fail, use } from '../agent/setup.ts';
 import { fakeTerminal, KEYS } from './screen.ts';
 
-const { enter, tab, esc, down, ctrlC, ctrlU } = KEYS;
+const { enter, tab, esc, down, up, ctrlC, ctrlU } = KEYS;
 const reply = (text: string) => [use('send_message', { text, because: 'request', purpose: 'answer' }), done()];
 
 /** Someone sitting at the terminal, with a pretend AI. */
-async function visit(t: TestContext, options: { projects?: string[]; open?: Parameters<typeof conversation>[2]; size?: [number, number] } = {}) {
+async function visit(t: TestContext, options: { projects?: string[]; open?: Parameters<typeof conversation>[2]; size?: [number, number]; edit?: (text: string) => Promise<string> } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'support-cli-'));
   const provider = fauxProvider({ provider: 'main', api: 'main', models: [{ id: 'fast', name: 'Fast One' }, { id: 'clever', name: 'Clever One' }] as any });
   const models = createModels(); models.setProvider(provider.provider);
@@ -24,7 +24,7 @@ async function visit(t: TestContext, options: { projects?: string[]; open?: Para
   const saved: string[][] = [];
   const screen = new Screen(seat.terminal);
   let left = false;
-  const visiting = conversation(app, screen, options.open ?? {}, folder, (order) => { saved.push(order); }).then(() => { left = true; });
+  const visiting = conversation(app, screen, options.open ?? {}, folder, (order) => { saved.push(order); }, options.edit).then(() => { left = true; });
   t.after(async () => { if (!left) await seat.type(esc, ctrlU, ctrlC, ctrlC); await visiting; await screen.stop(); await app.close(); rmSync(folder, { recursive: true }); });
   const project = (name: string) => app.projects.list().find((p) => p.name === name)!;
   return { ...seat, app, provider, folder, saved, project, visiting, left: () => left, prefs: () => JSON.parse(readFileSync(join(folder, 'cli.json'), 'utf8')) };
@@ -94,10 +94,58 @@ test('a new project can be made from inside the chat, but not twice with one nam
   await v.until(/What should the bot be called/);
   await v.type(enter);
   await v.until(/instructions start from/);
+  v.provider.setResponses(reply('What usually goes wrong at a retreat?'));
   await v.type(enter);
-  await v.until(/Retreat Helper in Retreat/);
+  await v.until(/Retreat Helper in Retreat[\s\S]*It has no instructions yet[\s\S]*❯ Help me work out your instructions[\s\S]*What usually goes wrong/);
   assert.equal(v.app.projects.list().length, 3);
   assert.equal(v.app.knowledge(v.project('Retreat').id).read('rules.md'), undefined);
+});
+
+test('a draft of the instructions is read, edited by hand, accepted or thrown away with /draft', async (t) => {
+  let typed = (text: string) => text;
+  const v = await visit(t, { edit: async (text) => typed(text) });
+  const knowledge = v.app.knowledge(v.project('Camp').id);
+  await v.type('/draft', enter);
+  await v.until(/There is no draft\. Say what you would like to change/);
+  v.provider.setResponses([use('draft_instructions', { write: [{ path: 'brief.md', text: 'We help campers.' }], assumed: ['Plain English'] }), ...reply('Have a look with /draft.')]);
+  await v.type('/instructions be kind', enter);
+  await v.until(/❯ About your instructions: be kind[\s\S]*Have a look[\s\S]*draft: \/draft/);
+
+  await v.type('/draft', enter);
+  await v.until(/Everywhere: what it is — new[\s\S]*We help campers\.[\s\S]*I assumed[\s\S]*Plain English[\s\S]*→ Leave it for now/);
+  await v.type(enter);
+  assert.equal(knowledge.read('brief.md'), undefined);
+
+  typed = (text) => text.replace('campers', 'campers and leaders');
+  await v.type('/draft', enter);
+  await v.until(/We help campers\.[\s\S]*→ Leave it/);
+  await v.type(down, enter);
+  await v.until(/We help campers and leaders\.[\s\S]*→ Leave it for now/);
+  await v.type(up, enter);
+  await v.until(/✔ In effect now/);
+  assert.equal(knowledge.read('brief.md'), 'We help campers and leaders.\n');
+  assert.equal(knowledge.draft(), undefined);
+  assert.doesNotMatch((await v.see()).split('\n').filter(Boolean).at(-1)!, /draft/);
+
+  knowledge.saveDraft({ docs: { 'brief.md': 'Something else' } });
+  typed = () => 'all gone';
+  await v.type('/draft', enter);
+  await v.until(/Before[\s\S]*After[\s\S]*Something else[\s\S]*→ Leave it for now/);
+  await v.type(down, enter);
+  await v.until(/The lines with ===== are gone, so nothing was saved/);
+  await v.type('/draft', enter);
+  await v.until(/nothing was saved[\s\S]*→ Leave it for now/);
+  await v.type(down, down, enter);
+  await v.until(/Throw the draft away\?[\s\S]*→ Keep it/);
+  await v.type(down, enter);
+  await v.until(/The draft is gone/);
+  assert.equal(knowledge.draft(), undefined);
+  assert.equal(knowledge.read('brief.md'), 'We help campers and leaders.\n');
+});
+
+test('a draft edited as one text comes back the same', () => {
+  const docs = { 'brief.md': 'One\n\n== not a mark ==\n', 'interfaces/a-b/rules.md': '**S1 · X**\n- **Do:** y\n', 'timings.md': '' };
+  assert.deepEqual(Object.fromEntries(Object.entries(fromEdit(toEdit(docs))).map(([path, text]) => [path, text.trim()])), Object.fromEntries(Object.entries(docs).map(([path, text]) => [path, text.trim()])));
 });
 
 test('issues and people complete, and files are found and sent', async (t) => {

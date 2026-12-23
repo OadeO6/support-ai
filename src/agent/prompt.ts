@@ -1,6 +1,7 @@
 import type { Interface } from '../interfaces/index.ts';
 import type { Knowledge } from '../knowledge/index.ts';
 import type { People, Project } from '../projects/index.ts';
+import type { Skill } from '../skills/index.ts';
 import { personIn } from './tools.ts';
 
 /** What is true for every project. How to behave in a particular team belongs in that project's instruction set, not here. */
@@ -25,8 +26,11 @@ const BASE = `You take part in a team's chats as {botName}. You help the team ke
 - They may ask how things stand, what you know, why you did something or what you would suggest, or ask you to do something. Look it up first, then answer plainly, the most important thing first. Answer the whole question, and say what you aren't sure of.
 - Explain what you did from your records, not from what seems likely. If you were wrong, say so.
 - Do what they ask if your tools can do it, and say what you did. If they can't, say that. If it could mean two things that matter, ask which.
-- You can't change what people wrote in your instructions. If that is what they want, say what is written now and in which document, so the admin can change it.
+- You can't change what people wrote in your instructions by yourself. If that is what they want and one of your skills covers it, use it. Otherwise say what is written now and in which document, so the admin can change it.
 - When they teach you something, say in one sentence what you will do from now on.
+
+# Skills
+- A skill is how to do something well. When one listed under "skills" covers what you are about to do, read it first, and work by it until that is finished.
 
 # Issues and their memory
 - Each issue has a memory, shown under it. It is how you stay one mind across every chat and over time, so write down whatever you would need to pick the issue up from nothing. It is only for you.
@@ -70,8 +74,8 @@ The points above come first, then the project's guardrails, this chat's rules, t
 
 const section = (tag: string, content: string | undefined, note = '') => (content?.trim() ? `\n\n<${tag}${note}>\n${content.trim()}\n</${tag}>` : '');
 
-export function systemPrompt(input: { project: Project; chat: Interface; chats: (Interface & { silent?: boolean })[]; people: People; knowledge: Knowledge }): string {
-  const { project, chat, chats, people, knowledge } = input;
+export function systemPrompt(input: { project: Project; chat: Interface; chats: (Interface & { silent?: boolean })[]; people: People; knowledge: Knowledge; skills: Skill[] }): string {
+  const { project, chat, chats, people, knowledge, skills } = input;
   const here = `interfaces/${chat.slug}`;
   const reference = knowledge.docs().filter((d) => d.path.startsWith('reference/'));
   return BASE.replace('{botName}', project.botName)
@@ -83,6 +87,7 @@ export function systemPrompt(input: { project: Project; chat: Interface; chats: 
     + section('timings', [knowledge.read(`${here}/timings.md`), knowledge.read('timings.md')].filter(Boolean).join('\n'))
     + section('examples', knowledge.read(`${here}/examples.md`))
     + section('reference', reference.map((d) => `- ${d.path}`).join('\n'))
+    + section('skills', skills.map((s) => `- ${s.name}: ${s.description}`).join('\n'))
     + section('people', people.list().map((p) => `- ${p.name} (${p.id}${p.team ? ', team' : ''}${p.admin ? ', admin' : ''})${p.about ? `: ${p.about}` : ''}`).join('\n'))
     + section('chats', chats.map((c) => `- ${c.slug}: "${c.name}", ${c.kind}${c.id === chat.id ? ', you are here' : c.silent ? ', closed until the project is published' : c.builtIn ? ". The admin's own line, seen only when they open it. Use it only when no other chat can reach them" : ''}`).join('\n'), ' note="The only places you can write"');
 }

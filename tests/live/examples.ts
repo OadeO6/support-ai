@@ -3,7 +3,8 @@
 import type { World } from './world.ts';
 
 type Check = (name: string, ok: boolean) => void;
-export type Example = { id: number; name: string; play: (w: World, check: Check) => Promise<void> };
+/** `start` is 'empty' for a project without instructions. */
+export type Example = { id: number; name: string; start?: 'camp' | 'empty'; play: (w: World, check: Check) => Promise<void> };
 
 const REPORT = 'Good afternoon. I paid for my ticket on Friday but I still have not gotten my camp ID. Ada Obi, Ikeja council';
 const asksFor = (texts: string[], word: RegExp) => texts.some((t) => word.test(t));

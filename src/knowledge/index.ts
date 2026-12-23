@@ -3,9 +3,11 @@ import { Refused, wordOf, type Change } from '../shared/change.ts';
 import type { Db, ModuleSchema } from '../shared/db.ts';
 import { anyWord } from '../shared/search.ts';
 import { realClock, type Clock } from '../shared/time.ts';
-import { KINDS, levelOf, LIMITS, type Doc, type Kind, type Knowledge, type Level, type MemoryItem, type NewItem, type Place, type Playbook, type Rule } from './api.ts';
+import { findRules } from './draft.ts';
+import { KINDS, levelOf, LIMITS, type Doc, type Draft, type Kind, type Knowledge, type Level, type MemoryItem, type NewItem, type Place, type Playbook, type Rule } from './api.ts';
 
 export * from './api.ts';
+export { advice, draftText, notAdded, sinceSeen } from './draft.ts';
 
 export const knowledgeSchema: ModuleSchema = {
   module: 'knowledge',
@@ -24,6 +26,8 @@ export const knowledgeSchema: ModuleSchema = {
     CREATE VIRTUAL TABLE memory_text USING fts5 (text);
     CREATE TABLE memory_use (project TEXT NOT NULL, item TEXT NOT NULL, issue INTEGER NOT NULL, worked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (project, item, issue));
     CREATE TABLE memory_locks (project TEXT NOT NULL, place TEXT NOT NULL, PRIMARY KEY (project, place));
+  `, `
+    CREATE TABLE drafts (project TEXT PRIMARY KEY, docs TEXT NOT NULL, assumed TEXT NOT NULL, notes TEXT NOT NULL, at TEXT NOT NULL, shown TEXT, shownIn TEXT);
   `],
 };
 
@@ -36,12 +40,6 @@ const OBSERVABLE: Kind[] = ['when', 'check', 'cause', 'handler', 'avoid', 'habit
 const MAX_TEXT = 300;
 /** The most a chat remembers about one person outside the project, in characters. */
 const STRANGER_LIMIT = 400;
-
-/** Rules are written as '**S2 · Name**' and guardrails as '- **G1** Never...'. */
-function findRules(path: string, content: string): Rule[] {
-  return [...content.matchAll(/^[>\-\s]*\*\*([A-Z]{1,3}\d+)(?:\s*·\s*([^*]+))?\*\*\s*(.*)$/gm)]
-    .map(([, id, name, rest]) => ({ id: id!, name: (name ?? rest ?? '').trim(), path }));
-}
 
 function tableValue(content: string | undefined, name: string): string | undefined {
   for (const line of content?.split('\n') ?? []) {
@@ -58,6 +56,10 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
   const latest = 'SELECT path, content, version, at, by FROM docs AS d WHERE project = ? AND version = (SELECT MAX(version) FROM docs WHERE project = d.project AND path = d.path)';
   const doc = (path: string) => db.prepare(`${latest} AND path = ?`).get(project, path) as Doc | undefined;
   const read = (path: string) => doc(path)?.content || undefined;
+  const checkPath = (path: string) => { if (!PATH.test(path)) throw new Refused(`"${path}" isn't a place instructions can be kept.`); };
+  const tidyText = (content: string) => (content.trim() ? `${content.trim()}\n` : '');
+  /** What the admin sees: the draft, and what is in effect now where it would change something. */
+  const picture = (docs: Record<string, string>, assumed: string[]) => JSON.stringify({ docs: Object.fromEntries(Object.keys(docs).sort().map((path) => [path, docs[path]])), assumed, over: Object.fromEntries(Object.keys(docs).sort().map((path) => [path, read(path) ?? ''])) });
 
   const toItem = (row: any): MemoryItem => {
     const use = db.prepare('SELECT COUNT(*) AS used, COALESCE(SUM(worked), 0) AS worked FROM memory_use WHERE project = ? AND item = ?').get(project, row.id) as { used: number; worked: number };
@@ -135,8 +137,8 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
     write(path, content, change) {
       const by = person(change);
       if (!by?.admin) throw new Refused('Only the project admin can change the instructions.');
-      if (!PATH.test(path)) throw new Refused(`"${path}" isn't a place instructions can be kept.`);
-      const text = content.trim() ? `${content.trim()}\n` : '';
+      checkPath(path);
+      const text = tidyText(content);
       const current = doc(path);
       if (current?.content === text) return current;
       const saved: Doc = { path, content: text, version: (current?.version ?? 0) + 1, at: now(), by: by.id };
@@ -148,6 +150,46 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
       db.transaction(() => { for (const [path, content] of Object.entries(files)) self.write(path, content, change); }).immediate();
     },
     export: () => Object.fromEntries(self.docs().map((d) => [d.path, d.content])),
+
+    draft() {
+      const row = db.prepare('SELECT * FROM drafts WHERE project = ?').get(project) as any;
+      if (!row) return undefined;
+      const docs = JSON.parse(row.docs) as Draft['docs'];
+      const assumed = JSON.parse(row.assumed) as string[];
+      const shown = row.shown ? JSON.parse(row.shown) as { docs: Draft['docs']; assumed: string[]; over: Record<string, string> } : null;
+      const stands = shown !== null && Object.entries(shown.over).every(([path, content]) => (read(path) ?? '') === content);
+      return { docs, assumed, notes: row.notes, at: row.at, shownIn: row.shown === picture(docs, assumed) ? row.shownIn : null, seen: stands ? { docs: shown.docs, assumed: shown.assumed } : null };
+    },
+    saveDraft({ docs = {}, assumed, notes }) {
+      const current = self.draft();
+      const all = { ...current?.docs };
+      for (const [path, content] of Object.entries(docs)) {
+        checkPath(path);
+        if (content === null || tidyText(content) === (read(path) ?? '')) delete all[path]; else all[path] = tidyText(content);
+      }
+      db.prepare(`INSERT INTO drafts (project, docs, assumed, notes, at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (project) DO UPDATE SET docs = excluded.docs, assumed = excluded.assumed, notes = excluded.notes, at = excluded.at`)
+        .run(project, JSON.stringify(all), JSON.stringify(assumed ?? current?.assumed ?? []), notes?.trim() ?? current?.notes ?? '', now());
+      return self.draft()!;
+    },
+    draftShown(message) {
+      const draft = self.draft();
+      if (draft) db.prepare('UPDATE drafts SET shown = ?, shownIn = ? WHERE project = ?').run(picture(draft.docs, draft.assumed), message, project);
+    },
+    acceptDraft(change) {
+      const draft = self.draft();
+      if (!person(change)?.admin) throw new Refused('Only the project admin can accept a draft.');
+      if (!draft || Object.keys(draft.docs).length === 0) throw new Refused('There is nothing in the draft to accept.');
+      const said = change.source?.match(/^m(\d+)$/)?.[1];
+      if (said && draft.shownIn === null) throw new Refused("They haven't seen the draft as it is now. Show it first, then ask.");
+      if (said && Number(said) <= Number(draft.shownIn!.slice(1))) throw new Refused('That was said before they saw the draft. Wait for their answer to it.');
+      db.transaction(() => { self.load(draft.docs, change); self.dropDraft(change); }).immediate();
+      return Object.keys(draft.docs).sort();
+    },
+    dropDraft(change) {
+      if (!person(change)?.admin) throw new Refused('Only the project admin can throw a draft away.');
+      db.prepare('DELETE FROM drafts WHERE project = ?').run(project);
+    },
 
     rules(chat) {
       const paths = ['guardrails.md', ...(chat ? [`interfaces/${chat}/rules.md`] : []), 'rules.md'];
