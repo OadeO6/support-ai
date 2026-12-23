@@ -1,5 +1,5 @@
 // Turns stored records into the short text the AI reads.
-import type { Issue, LogEntry } from '../board/index.ts';
+import { readable, type Detail, type Issue, type IssueFile, type LogEntry, type Wait } from '../board/index.ts';
 import type { Contact, Message } from '../interfaces/index.ts';
 import type { Pdf } from '../media/index.ts';
 import { docTitle, type Knowledge, type MemoryItem, type Place, type Words } from '../knowledge/index.ts';
@@ -56,13 +56,13 @@ const personName = (people: People, id: string) => { const p = people.get(id); r
 
 export function issueLine(issue: Issue, people: People): string {
   return [
-    `#${issue.number}`, `${plain(issue.type, 60)}: ${plain(issue.title, 120)}`,
+    `#${issue.number}`, plain(issue.title, 120), ...(issue.labels.length ? [`labels: ${issue.labels.map((l) => plain(l, 60)).join(', ')}`] : []),
     issue.status === 'closed' ? `closed as ${issue.closeReason}${issue.duplicateOf ? ` of #${issue.duplicateOf}` : ''}` : issue.status,
     `from ${plainName(issue.submitter.name)}${issue.submitter.id ? ` (${issue.submitter.id})` : ''}`,
     issue.assignee ? `with ${personName(people, issue.assignee)}` : 'nobody assigned',
     ...(issue.helpers.length ? [`helped by ${issue.helpers.map((h) => personName(people, h)).join(', ')}`] : []),
-    ...(issue.waitingFor ? [`waiting for: ${plain(issue.waitingFor, 200)}`] : []),
-    ...(issue.approval !== 'none' ? [`approval ${issue.approval}`] : []),
+    ...(issue.waiting.length ? [`waiting for: ${issue.waiting.map((w) => plain(w.what, 200)).join(', ')}`] : []),
+    ...(issue.approval !== 'none' ? [`approval ${issue.approval}${issue.approvedBy ? ` by ${personName(people, issue.approvedBy)}` : ''}`] : []),
     ...(issue.urgent ? ['urgent'] : []),
   ].join(' | ');
 }
@@ -99,11 +99,28 @@ export function playbookText(name: string, knowledge: Knowledge, timeZone: strin
   ].join('\n');
 }
 
+/** Someone's word stays a claim until the team confirms it. Code knows whose word it is, so the AI never has to say. */
+const detailLine = (d: Detail, from: (message: string) => Contact | null | undefined, nameOf: (id: string) => string) => {
+  const source = d.from?.startsWith('m') ? from(d.from) : undefined;
+  const marks = [
+    d.from ?? (d.by ? `set by ${nameOf(d.by)} on the board` : 'you'),
+    ...(d.confirmedBy ? [`confirmed by ${nameOf(d.confirmedBy)}`] : d.by || source?.person?.team ? [] : ['claim']),
+    ...(d.team ? ['team only'] : []),
+  ];
+  return `detail ${plain(d.label, 60)}: ${plain(d.value, 500)} [${marks.join(', ')}]`;
+};
+const waitLine = (w: Wait, nameOf: (id: string) => string, timeZone: string) =>
+  `${{ detail: 'still needed', approval: 'needs approval', other: 'waiting for' }[w.kind]}: ${plain(w.what, 200)}${w.who ? `, from ${nameOf(w.who)}` : w.kind === 'detail' ? ', from whoever reported it' : ''} [since ${shortTime(w.since, timeZone)}${w.asked ? `, asked ${w.asked}×, last ${shortTime(w.lastAsked!, timeZone)}` : ''}]`;
+
 /** The issue with its full memory. Facts the board and log already hold are filled in here, never remembered by the AI. */
-export function issueView(input: { issue: Issue; memory: MemoryItem[]; log: LogEntry[]; notes: { by: string; text: string }[]; files: { id: string; name: string }[]; referredBy: number[]; people: People; timeZone: string }): string {
-  const { issue, memory, log, people, timeZone } = input;
+export function issueView(input: { issue: Issue; memory: MemoryItem[]; log: LogEntry[]; notes: { by: string; text: string }[]; files: IssueFile[]; referredBy: number[]; people: People; look: Pick<Looks, 'timeZone' | 'contact'>; /** Who wrote a message. */ from: (message: string) => Contact | null | undefined }): string {
+  const { issue, memory, log, people, look } = input;
+  const { timeZone } = look;
+  const nameOf = (id: string) => { const contact = look.contact(id); return contact ? who(contact) : /^p\d+$/.test(id) ? personName(people, id) : plain(id, 80); };
   const lines = [issueLine(issue, people)];
-  if (issue.affected.length) lines.push(`affected: ${issue.affected.map((a) => `${plainName(a.name)}${a.sorted ? ' ✓' : ''}`).join(', ')}`);
+  if (issue.description.length) lines.push(`description: ${plain(readable(issue.description), 2000)}`);
+  for (const person of new Set(issue.description.flatMap((w) => (w.by ? [w.by] : [])))) lines.push(`  ${personName(people, person)} wrote in it, so keep word for word: ${issue.description.filter((w) => w.by === person).map((w) => `"${plain(w.text, 300)}"`).join(', ')}`);
+  lines.push(...issue.details.map((d) => detailLine(d, input.from, nameOf)), ...issue.waiting.map((w) => waitLine(w, nameOf, timeZone)));
   for (const item of memory) {
     lines.push(itemLine(item, timeZone));
   }
@@ -115,7 +132,7 @@ export function issueView(input: { issue: Issue; memory: MemoryItem[]; log: LogE
   }
   if (said.size) lines.push(`you said: ${[...said].map(([purpose, s]) => `${purpose} ×${s.count}, last ${s.last} at ${shortTime(s.at, timeZone)}`).join(' | ')}`);
   for (const note of input.notes) lines.push(`team note by ${personName(people, note.by)}: ${plain(note.text, 400)} [team only]`);
-  if (input.files.length) lines.push(`files: ${input.files.map((f) => `${f.id} ${plain(f.name, 80)}`).join(', ')}`);
+  if (input.files.length) lines.push(`files: ${input.files.map((f) => `${f.id} ${plain(f.name, 80)}${f.summary ? ` (${plain(f.summary, 160)})` : ''}`).join(', ')}`);
   if (input.referredBy.length) lines.push(`referred to by: ${input.referredBy.map((n) => `#${n}`).join(', ')}`);
   return lines.join('\n  ');
 }

@@ -186,16 +186,16 @@ test('we can see whether something learned led to good results', () => {
 
 test('issue memory changes one item at a time and keeps what it replaced', () => {
   const { k, db } = setup();
-  k.remember('issue:42', { add: [{ kind: 'need', key: 'payment_ref', text: 'payment reference' }, { kind: 'have', key: 'paid_on', text: 'Friday', claim: true }, { kind: 'next', text: 'remind' }] }, from('m1'));
-  const { added, closed } = k.remember('issue:42', { add: [{ kind: 'have', key: 'payment_ref', text: '88213', claim: true }, { kind: 'have', key: 'paid_on', text: 'Thursday' }, { kind: 'next', text: 'ask the lead' }] }, from('m2'));
+  k.remember('issue:42', { add: [{ kind: 'conflict', key: 'payer', text: 'The receipt names someone else' }, { kind: 'tried', key: 'portal', text: 'Looked on Friday', claim: true }, { kind: 'next', text: 'remind' }] }, from('m1'));
+  const { added, closed } = k.remember('issue:42', { add: [{ kind: 'conflict', key: 'payer', text: 'It was their father', claim: true }, { kind: 'tried', key: 'portal', text: 'Looked again on Thursday' }, { kind: 'next', text: 'ask the lead' }] }, from('m2'));
   assert.equal(added.length, 3);
   assert.equal(closed.length, 3);
   assert.deepEqual(k.items('issue:42').map((i) => [i.id, i.kind, i.key, i.text, i.source]), [
-    ['i4', 'have', 'payment_ref', '88213', 'm2'], ['i5', 'have', 'paid_on', 'Thursday', 'm2'], ['i6', 'next', null, 'ask the lead', 'm2'],
+    ['i4', 'conflict', 'payer', 'It was their father', 'm2'], ['i5', 'tried', 'portal', 'Looked again on Thursday', 'm2'], ['i6', 'next', null, 'ask the lead', 'm2'],
   ]);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM memory_items').get() as any).n, 6);
   assert.throws(() => k.remember('issue:42', { close: ['i1'] }, from('m3')), /no active item i1/);
-  assert.throws(() => k.remember('issue:42', { add: [{ kind: 'have', text: 'x' }] }, from('m3')), /needs a key/);
+  assert.throws(() => k.remember('issue:42', { add: [{ kind: 'ref', text: 'x' }] }, from('m3')), /needs a key/);
   assert.throws(() => k.remember('issue:42', { add: [{ kind: 'rule', text: 'x' }] }, from('m3', 'p2')), /can't hold/);
   assert.throws(() => k.remember('issue:42', { add: [{ kind: 'person', text: 'upset' }] }, { actor: { kind: 'bot' } }), /source/);
 });

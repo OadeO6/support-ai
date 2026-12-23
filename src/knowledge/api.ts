@@ -41,7 +41,7 @@ export const levelOf = (place: Place) => place.split(':')[0] as Level;
 
 /** What each level may hold. */
 export const KINDS = {
-  issue: ['need', 'have', 'conflict', 'ruling', 'tried', 'person', 'ref', 'next', 'cause', 'fix'],
+  issue: ['conflict', 'ruling', 'tried', 'person', 'ref', 'next', 'cause', 'fix'],
   playbook: ['when', 'ask', 'check', 'cause', 'handler', 'approval', 'avoid'],
   project: ['fact', 'habit', 'rule', 'notice'],
   chat: ['fact', 'habit', 'rule', 'notice', 'person'],
@@ -113,7 +113,7 @@ export interface Knowledge {
   item(id: string): MemoryItem | undefined;
   /**
    * Adds and closes single items in one step; a memory is never rewritten as a whole. An item with the same kind and key
-   * replaces the older one, and in an issue `have` closes the matching `need`.
+   * replaces the older one.
    * Refused when the memory would be too full, when it is locked, or when the source can't teach this.
    * The newest word wins: something that was dropped or changed can't come back from a message older than that.
    * `observed` means the source is a finished issue the bot looked back on, not something a person said.

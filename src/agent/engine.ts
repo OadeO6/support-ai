@@ -7,6 +7,7 @@ import type { Media } from '../media/index.ts';
 import type { Projects } from '../projects/index.ts';
 import type { Skill } from '../skills/index.ts';
 import { afterQuietHours, duration, localDate, localMinute, minuteOfDay, shortTime, validTimeZone, type Clock } from '../shared/time.ts';
+import { sameName } from '../shared/names.ts';
 import type { WakeUp, WakeUps } from '../wakeups/index.ts';
 import { lookBackOnIssue, lookBackOnDay, type LookBackParts } from './look-back.ts';
 import { think } from './loop.ts';
@@ -134,7 +135,8 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     }
     // Only changes people make on the dashboard are news to the bot.
     if (event.type !== 'issue.changed' || event.change.source !== 'dashboard' || event.change.actor.kind !== 'person' || !event.issue.interfaceId) return;
-    const fields = event.fields.filter((f) => ['assignee', 'status', 'approval', 'waitingFor'].includes(f));
+    const said: Record<string, string> = { assignee: 'who has it', status: 'its status', approvedBy: 'the approval' };
+    const fields = [...new Set(event.fields.flatMap((f) => (said[f] ? [said[f]] : f.startsWith('waiting:') ? ['what it waits for'] : f.startsWith('detail:') ? ['its details'] : [])))];
     const chat = interfaces.get(project, event.issue.interfaceId);
     if (!chat || fields.length === 0 || !interfaces.live(chat)) return;
     const people = projects.people(project);
@@ -147,7 +149,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     if (wake.issue === null || wake.skipIf === 'never') return false;
     const issue = parts.board(wake.project).get(wake.issue);
     if (!issue || !open(issue)) return true;
-    return (wake.skipIf === 'assigned' && issue.assignee !== null) || (wake.skipIf === 'details_given' && issue.waitingFor === null);
+    return (wake.skipIf === 'assigned' && issue.assignee !== null) || (wake.skipIf === 'details_given' && !issue.waiting.some((w) => w.kind === 'detail'));
   };
 
   const heartbeat = (project: string, now: Date) => {
@@ -390,6 +392,13 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     ];
   };
 
+  /** So the same thing isn't called something new each time, and search keeps working. */
+  const wordsInUse = (board: Board): string[] => {
+    const list = (words: { label: string }[]) => words.slice(0, 40).map((w) => plain(w.label, 60)).join(', ');
+    const [labels, details] = [list(board.labels()), list(board.detailLabels())];
+    return [...(labels ? [`Labels: ${labels}`] : []), ...(details ? [`Details: ${details}`] : [])];
+  };
+
   /** Only what matters now is shown in full: issues linked to what just happened, and those of the people involved. */
   const situation = (input: { chat: Interface; news: Message[]; triggers: Trigger[]; board: Board; knowledge: Knowledge; context: RunContext; look: Looks; files: string[] }) => {
     const { chat, news, triggers, board, knowledge, context, look } = input;
@@ -414,7 +423,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       ...here.filter((i) => i.kind === 'person' && strangers.has(i.key ?? '')).map((i) => itemLine(i, timeZone)),
     ];
     const books = knowledge.playbooks();
-    const types = [...new Set(shown.flatMap((n) => { const issue = board.get(n); return issue && (issue.status === 'new' || issue.status === 'in_progress') ? [issue.type] : []; }))].filter((type) => books.some((b) => b.name === type)).slice(0, 3);
+    const types = [...new Set(shown.flatMap((n) => { const issue = board.get(n); return issue && (issue.status === 'new' || issue.status === 'in_progress') ? issue.labels.flatMap((label) => books.find((b) => sameName(b.name, label))?.name ?? []) : []; }))].slice(0, 3);
     const proposed = knowledge.waiting();
     const pending = wakeups.pending(chat.project, chat.id).filter((w) => !triggers.some((t) => t.wakeUp?.id === w.id));
     // A message that is being replied to may have scrolled out of the session.
@@ -431,6 +440,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
         + block('waiting_for_a_yes', proposed.map((i) => `${i.place} ${itemLine(i, timeZone)}. Not in effect.`))
         + block('instructions_draft', personIn(chat, people)?.admin ? draftState(knowledge) : [])
         + block('issues_in_focus', shown.map((n) => issueText(context, n)))
+        + block('labels_in_use', wordsInUse(board))
         + block('other_open_issues', [...others.slice(0, 40).map((i) => issueLine(i, people)), ...(others.length > 40 ? [`…and ${others.length - 40} more. Use search.`] : [])])
         + block('your_wake_ups', pending.map((w) => `${w.id} due ${shortTime(w.due, look.timeZone)}${w.issue ? ` about #${w.issue}` : ''}: ${plain(w.reason, 200)}`))
         + block('messages_referred_to', repliedTo.map((m) => messageLine(m, look)))

@@ -1,12 +1,13 @@
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { arr, bool, int, obj, oneOf, opt, str, type Static } from '@earendil-works/pi-schema';
-import type { Board, IssuePatch } from '../board/index.ts';
+import type { Board, IssuePatch, NewDetail, NewWait } from '../board/index.ts';
 import type { Interface, Interfaces } from '../interfaces/index.ts';
 import { advice, draftText, KINDS, notAdded, sinceSeen, type Knowledge, type NewItem, type Place, type Words } from '../knowledge/index.ts';
 import type { Person, ProjectPeople } from '../projects/index.ts';
 import type { Media } from '../media/index.ts';
 import type { Skill } from '../skills/index.ts';
 import { Refused, type Change } from '../shared/change.ts';
+import { alike, sameName } from '../shared/names.ts';
 import { afterQuietHours, duration, localTime, shortTime, validTimeZone, type Clock } from '../shared/time.ts';
 import { SETTLED, type WakeUps } from '../wakeups/index.ts';
 import type { Run } from './store.ts';
@@ -46,6 +47,8 @@ export type RunContext = {
 };
 
 const MAX_MESSAGES = 5;
+/** Which kind of wait a message asks about, so the board can count how often someone was asked. */
+const ASKS: Record<string, 'detail' | 'approval'> = { ask_details: 'detail', remind_details: 'detail', ask_approval: 'approval' };
 const text = (value: string): AgentToolResult => ({ content: [{ type: 'text', text: value }], details: undefined });
 
 const because = str({ description: 'What you are acting on: a paragraph "§3", a rule "R4", a playbook step or memory item "k7", or several with commas. Use "request" when a team member asked for exactly this, or "judgement" when nothing covers it.' });
@@ -81,19 +84,31 @@ export const chatWith = (person: Person, chats: Interface[]) => chats.find((c) =
 export const personIn = (chat: Interface, people: Pick<ProjectPeople, 'list'>) => people.list().find((p) => isWith(chat, p));
 const issueNumber = int({ minimum: 1, description: 'The issue number' });
 const memoryItems = arr(obj({
-  kind: oneOf([...KINDS.issue], { description: 'need: missing detail. have: known detail. conflict: things that disagree. ruling: a decision and who made it. tried: attempted and the result. person: how to treat them. ref: another issue or lesson. next: what should happen next. cause and fix: once solved.' }),
-  key: opt(str({ description: 'Required for need, have and ref. A short name such as "payment_ref", or for ref what it points to, such as "#31" or "k7".' })),
+  kind: oneOf([...KINDS.issue], { description: 'conflict: things that disagree. ruling: a decision and who made it. tried: attempted and the result. person: how to treat them. ref: another issue or lesson. next: what should happen next. cause and fix: once solved.' }),
+  key: opt(str({ description: 'Required for ref: what it points to, such as "#31" or "k7". Otherwise a short name, so a newer item replaces this one.' })),
   text: str({ description: 'Short and complete. For ref, why it matters.' }),
   claim: opt(bool({ description: 'True if only someone\'s word' })),
   team: opt(bool({ description: 'True if submitters must not hear it' })),
 }));
+/** What the board shows people. The same in a new issue and in a changed one. */
+const boardParts = {
+  labels: opt(arr(str(), { description: 'What kind of issue it is, in one or two labels such as "Camp ID". Replaces the present ones.' })),
+  details: opt(arr(obj({
+    label: str({ description: 'Short and general, such as "Payment reference"' }), value: str({ description: 'Only the fact. Who said it, or where it was seen, is shown beside it.' }),
+    from: opt(str({ description: 'The file or message it is in, if that isn\'t the source, such as "f12"' })),
+    team: opt(bool({ description: 'True if people outside the team must not hear it' })),
+  }), { description: 'Facts that are known. One with the same label replaces the old value.' })),
+  needed: opt(arr(obj({ label: str({ description: 'The detail that is missing, under the label it will have' }), who: opt(str({ description: 'Who must give it, as an ID. Leave out for whoever reported the issue.' })) }))),
+  waits_for: opt(arr(obj({ what: str({ description: 'Anything else it can\'t go on without, in a few words' }), who: str({ description: 'Who it depends on: an ID, or words such as "the bank"' }) }))),
+  files: opt(arr(obj({ file: str({ description: 'Such as "f12"' }), says: str({ description: 'What is in it, in one line for the team, such as "Receipt, 11 June, in the name Kola Obi"' }) }))),
+};
 
-export function issueText(run: Pick<RunContext, 'board' | 'knowledge' | 'people' | 'look'>, number: number): string {
+export function issueText(run: Pick<RunContext, 'board' | 'knowledge' | 'people' | 'look' | 'interfaces' | 'project'>, number: number): string {
   const issue = run.board.get(number);
   if (!issue) throw new Refused(`There is no issue #${number}.`);
   return issueView({
     issue, memory: run.knowledge.items(`issue:${number}`), log: run.board.log(number), notes: run.board.notes(number), files: run.board.files(number),
-    referredBy: run.knowledge.referring(`#${number}`), people: run.people, timeZone: run.look.timeZone,
+    referredBy: run.knowledge.referring(`#${number}`), people: run.people, look: run.look, from: (message) => run.interfaces.message(run.project, message)?.from,
   });
 }
 
@@ -149,16 +164,37 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     links.add(messageId, issue);
     if (id === messageId) for (const file of message.files) board.addFile(issue, file, change);
   };
-  /** What is awaited is always worked out from the memory's open needs, so the two can't disagree. */
   const remember = (issue: number, items: Parameters<Knowledge['remember']>[1], change: Change) => {
     const { added, closed } = knowledge.remember(`issue:${issue}`, items, change);
     if (added.length || closed.length) {
       board.record(issue, { action: 'memory', before: closed.map((i) => `${i.kind} ${i.key ?? ''} ${i.text}`), after: added.map((i) => `${i.kind} ${i.key ?? ''} ${i.text}`) }, change);
     }
-    const needs = knowledge.items(`issue:${issue}`).filter((i) => i.kind === 'need').map((i) => i.text).join(', ') || null;
-    const current = board.get(issue)!;
-    if (current.waitingFor !== needs && (current.status === 'new' || current.status === 'in_progress')) board.update(issue, { waitingFor: needs }, change);
   };
+  type Parts = { labels?: string[]; details?: { label: string; value: string; from?: string; team?: boolean }[]; needed?: { label: string; who?: string }[]; waits_for?: { what: string; who: string }[] };
+  /** People are named by their IDs. Anything else is kept as words. */
+  const whoIs = (who: string | undefined) => {
+    if (who === undefined || !/^[cp]\d+$/.test(who)) return who;
+    if (!people.get(who) && !interfaces.contact(project, who)) throw new Refused(`There is no person ${who}.`);
+    return who;
+  };
+  const toBoard = (args: Parts, source: string): { details: NewDetail[]; waiting: NewWait[] } => ({
+    details: (args.details ?? []).map(({ label, value, from, team }) => {
+      const place = from ?? source.split('/')[0]!;
+      if (!/^[mf]\d+$/.test(place) ? from !== undefined : place.startsWith('m') && !interfaces.message(project, place)) throw new Refused(`"${place}" isn't a message or file "${label}" can come from.`);
+      return { label, value, from: /^[mf]\d+$/.test(place) ? place : null, ...(team !== undefined && { team }) };
+    }),
+    waiting: [
+      ...(args.needed ?? []).map(({ label, who }): NewWait => ({ kind: 'detail', what: label, ...(who !== undefined && { who: whoIs(who)! }) })),
+      ...(args.waits_for ?? []).map(({ what, who }): NewWait => ({ kind: 'other', what, who: whoIs(who)! })),
+    ],
+  });
+  /** New words that look like ones in use, for the AI to think about. Only it can tell whether they mean the same. */
+  const newWords = (args: Parts, before: { labels: string[]; details: string[] }) => {
+    const hint = (kind: string, given: string[], known: string[]) => given.filter((g) => !known.some((k) => sameName(g, k))).flatMap((g) => { const near = alike(g, known); return near.length ? [`"${g}" is a new ${kind}. If it means the same as ${near.map((n) => `"${n}"`).join(' or ')}, use that instead.`] : []; });
+    return [...hint('label', args.labels ?? [], before.labels), ...hint('detail label', [...(args.details ?? []), ...(args.needed ?? [])].map((d) => d.label), before.details)].join('\n');
+  };
+  const inUse = () => ({ labels: board.labels().map((l) => l.label), details: board.detailLabels().map((l) => l.label) });
+  const describe = (issue: number, files: { file: string; says: string }[] | undefined, change: Change) => { for (const { file, says } of files ?? []) board.describeFile(issue, file, says, change); };
   const chatBySlug = (slug: string | undefined): Interface => {
     if (slug === undefined || slug === chat.slug) return chat;
     const found = interfaces.list(project).find((c) => c.slug === slug);
@@ -167,9 +203,9 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
   };
 
   /** Playbooks shown so far in this run, so one isn't repeated each time. */
-  const withPlaybook = (type: string, number: number) => {
-    const known = knowledge.playbooks().some((p) => p.name === type);
-    return `${issueText(run, number)}${known ? `\n\n${playbookText(type, knowledge, look.timeZone)}` : ''}`;
+  const withPlaybook = (labels: string[], number: number, hints: string) => {
+    const books = knowledge.playbooks().filter((p) => labels.some((label) => sameName(p.name, label)));
+    return [issueText(run, number), ...books.map((p) => playbookText(p.name, knowledge, look.timeZone)), hints].filter(Boolean).join('\n\n');
   };
   const placeOf = (where: string): Place => {
     if (where === 'project') return 'project';
@@ -177,7 +213,8 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     const [level, name = ''] = where.split(':') as [string, string | undefined];
     if (level === 'playbook') {
       if (!/^[a-z][a-z0-9_]{2,40}$/.test(name)) throw new Refused('Name the playbook after the kind of issue, in small letters, such as "playbook:missing_camp_id".');
-      return `playbook:${name}`;
+      // One kind of issue has one playbook, however its name is written.
+      return `playbook:${knowledge.playbooks().find((p) => sameName(p.name, name))?.name ?? name}`;
     }
     if (level === 'person') {
       if (!people.get(name)) throw new Refused(/^c\d+$/.test(name) ? `${name} isn't registered in the project. Save it with where "chat", kind "person" and their ID as the key.` : `There is no person "${name}".`);
@@ -308,12 +345,12 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
 
     tool('create_issue', 'Put a new issue on the board. Files in the message are attached automatically. Search first, unless you already know it is new.', obj({
       source, because,
-      title: str({ description: 'A few words, such as "Paid, no camp ID"' }),
-      type: str({ description: 'A short reusable name for this kind of issue, such as "missing_camp_id". Reuse an existing one when it fits.' }),
+      title: str({ description: 'A few plain words that say what is wrong, such as "Paid, but no camp ID"' }),
+      description: str({ description: 'What the problem is, in a few plain sentences that make sense to someone who never saw the chat' }),
+      ...boardParts,
       submitter: opt(str({ description: 'The ID of the person with the problem, if it is not whoever wrote the message' })),
-      affected: opt(arr(str(), { description: 'Names, when one report covers several people' })),
       urgent: opt(bool()),
-      needs_approval: opt(bool({ description: 'True if a past case or a rule says someone outside the team must allow it' })),
+      needs_approval: opt(bool({ description: 'True if a past case, your instructions or a rule says someone outside the team must allow it' })),
       memory: opt(memoryItems),
     }), (args) => {
       checkReason(args.because);
@@ -321,19 +358,25 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       const message = interfaces.message(project, args.source.split('/')[0]!);
       const contact = args.submitter ? (interfaces.contact(project, args.submitter) ?? interfaces.contacts(project).find((c) => c.person?.id === args.submitter)) : message?.from;
       if (!contact) throw new Refused("Say whose issue this is: give the message they wrote as the source, or their ID as the submitter.");
+      const before = inUse();
       const issue = board.create({
-        title: args.title, type: args.type, submitter: { id: contact.id, name: contact.name },
-        affected: (args.affected ?? []).map((name) => ({ name, sorted: false })), urgent: args.urgent ?? false,
-        approval: args.needs_approval ? 'needed' : 'none', interfaceId: message?.interfaceId ?? chat.id,
+        title: args.title, description: args.description, ...(args.labels && { labels: args.labels }), submitter: { id: contact.id, name: contact.name }, ...toBoard(args, args.source),
+        urgent: args.urgent ?? false, approval: args.needs_approval ? 'needed' : 'none', interfaceId: message?.interfaceId ?? chat.id,
       }, change);
       linkSource(args.source, issue.number, change);
+      describe(issue.number, args.files, change);
       if (args.memory?.length && knowledge.items(`issue:${issue.number}`).length === 0) remember(issue.number, { add: args.memory }, change);
       used(args.because, issue.number);
-      return withPlaybook(issue.type, issue.number);
+      return withPlaybook(issue.labels, issue.number, newWords(args, before));
     }),
-    tool('update_issue', 'Change an issue on the board. Give only what changes. Assigning, resolving, closing, and clearing or approving the approval tag need a team member\'s message or reaction as the source.', obj({
+    tool('update_issue', 'Change an issue on the board. Give only what changes. Assigning, resolving, closing, confirming a detail, and clearing or approving an approval need a team member\'s message or reaction as the source.', obj({
       issue: issueNumber, source, because,
-      title: opt(str()), type: opt(str()), urgent: opt(bool()),
+      title: opt(str()), description: opt(str({ description: 'The whole description as it should read now. What a person wrote in it must stay word for word.' })),
+      ...boardParts,
+      remove_details: opt(arr(str(), { description: 'Labels of details that are wrong or don\'t belong' })),
+      confirm_details: opt(arr(str(), { description: 'Labels of details that a team member just said are right' })),
+      no_longer_waits_for: opt(arr(str(), { description: 'What no longer has to be awaited, in the words shown' })),
+      urgent: opt(bool()),
       status: opt(oneOf(['open', 'resolved', 'closed'])),
       close_reason: opt(oneOf(['duplicate', 'withdrawn', 'not_an_issue', 'no_reply'])),
       duplicate_of: opt(int({ minimum: 1 })),
@@ -341,33 +384,28 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       assignee: opt(str({ description: 'A team member\'s ID such as "p2", or "nobody"' })),
       add_helper: opt(str({ description: 'A team member\'s ID' })),
       approval: opt(oneOf(['none', 'needed', 'approved'])),
-      sorted: opt(arr(str(), { description: 'Names of affected people whose problem is now sorted' })),
-      add_affected: opt(arr(str())),
     }), (args) => {
       checkReason(args.because);
       const change = changeFrom(args.source);
       const issue = board.get(args.issue);
       if (!issue) throw new Refused(`There is no issue #${args.issue}.`);
+      const parts = toBoard(args, args.source);
       const patch: IssuePatch = {
-        title: args.title, type: args.type, urgent: args.urgent, closeReason: args.close_reason, duplicateOf: args.duplicate_of,
+        title: args.title, description: args.description, labels: args.labels, urgent: args.urgent, closeReason: args.close_reason, duplicateOf: args.duplicate_of,
         resolution: args.resolution, approval: args.approval, status: args.status === 'open' ? 'new' : args.status,
+        details: { set: parts.details, remove: args.remove_details ?? [], confirm: args.confirm_details ?? [] },
+        waiting: { add: parts.waiting, end: args.no_longer_waits_for ?? [] },
       };
       if (args.assignee !== undefined) patch.assignee = args.assignee === 'nobody' ? null : args.assignee;
       if (args.add_helper !== undefined && !issue.helpers.includes(args.add_helper)) patch.helpers = [...issue.helpers, args.add_helper];
-      if (args.sorted?.length || args.add_affected?.length) {
-        const unknown = args.sorted?.filter((name) => !issue.affected.some((a) => a.name.toLowerCase() === name.toLowerCase())) ?? [];
-        if (unknown.length) throw new Refused(`Not listed on #${issue.number}: ${unknown.join(', ')}.`);
-        patch.affected = [
-          ...issue.affected.map((a) => (args.sorted?.some((name) => name.toLowerCase() === a.name.toLowerCase()) ? { ...a, sorted: true } : a)),
-          ...(args.add_affected ?? []).map((name) => ({ name, sorted: false })),
-        ];
-      }
-      board.update(args.issue, patch, change, issue.version);
+      const before = inUse();
+      const now = board.update(args.issue, patch, change, issue.version);
       linkSource(args.source, args.issue, change);
+      describe(args.issue, args.files, change);
       used(args.because, args.issue);
-      return args.type && args.type !== issue.type ? withPlaybook(args.type, args.issue) : issueText(run, args.issue);
+      return withPlaybook(now.labels.filter((label) => !issue.labels.includes(label)), args.issue, newWords(args, before));
     }),
-    tool('update_memory', 'Add or close single items in an issue\'s memory. An item with the same key replaces the older one, and "have" closes the matching "need". Files in the source message are attached to the issue.', obj({
+    tool('update_memory', 'Add or close single items in the memory of an issue, which only you see. An item with the same kind and key replaces the older one. Facts and what is missing go on the board, with update_issue.', obj({
       issue: issueNumber, source, because: opt(str()), add: opt(memoryItems), close: opt(arr(str(), { description: 'Item IDs that no longer matter, such as "i3"' })),
     }), (args) => {
       const change = changeFrom(args.source);
@@ -383,7 +421,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       chat: opt(str({ description: 'A chat\'s short name. Leave out for this chat.' })),
       reply_to: opt(str({ description: 'The message to reply to, such as "m870"' })),
       about: opt(arr(int({ minimum: 1 }), { description: 'Issue numbers this is about' })),
-      purpose: oneOf(['ask_details', 'remind_details', 'ask_who_handles', 'tag_assignee', 'tag_lead', 'clarify', 'answer', 'inform'], { description: 'Counted for each issue, so you can see how often you have asked' }),
+      purpose: oneOf(['ask_details', 'remind_details', 'ask_approval', 'ask_who_handles', 'tag_assignee', 'tag_lead', 'clarify', 'answer', 'inform'], { description: 'Counted for each issue, so you can see how often you have asked' }),
     }), async (args) => {
       checkReason(args.because, args.purpose === 'clarify' || args.purpose === 'answer');
       if (sentCount >= MAX_MESSAGES) throw new Refused('You have already sent enough messages for now. Finish.');
@@ -397,7 +435,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       sentCount++;
       for (const n of args.about ?? []) {
         links.add(message.id, n);
-        board.record(n, { action: 'said', after: { purpose: args.purpose, message: message.id, chat: target.slug, text: message.text, because: args.because } }, { actor: { kind: 'bot' }, source: message.id });
+        board.record(n, { action: 'said', after: { purpose: args.purpose, ...(ASKS[args.purpose] && { asks: ASKS[args.purpose] }), message: message.id, chat: target.slug, text: message.text, because: args.because } }, { actor: { kind: 'bot' }, source: message.id });
         used(args.because, n);
       }
       return `Sent as ${message.id}.`;
@@ -462,7 +500,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       // Being given one issue doesn't make someone the usual person for it.
       if (book && run.lookingBack && add.some((item) => item.kind === 'handler') && !change.onWordOf) {
         const counts = new Map<string, number>();
-        for (const issue of board.list({ type: book })) if (issue.assignee) counts.set(issue.assignee, (counts.get(issue.assignee) ?? 0) + 1);
+        for (const issue of board.list({ label: book })) if (issue.assignee) counts.set(issue.assignee, (counts.get(issue.assignee) ?? 0) + 1);
         if (Math.max(0, ...counts.values()) < 2) throw new Refused('Nobody has handled this kind of issue twice yet, so there is no usual handler. Leave that item out.');
       }
       const agreed = mayConfirm(change.onWordOf, people, knowledge);

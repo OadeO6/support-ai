@@ -16,9 +16,11 @@ The structure below is **proposed**, based on [research into agent memory](../..
 ## What the AI sees
 
 ```
-#042 missing_camp_id | new | assignee:- | tags:-
-need: payment_ref=? asked:2 last:m881
-have: name=Ada Obi[m870] council=Ikeja[m874] paid_on=2026-12-18[m870 claim] receipt=f12
+#42 | Paid, but no camp ID | labels: Camp ID | new | from Ada (c17) | nobody assigned
+  description: Ada paid on Friday and got a receipt, but no camp ID came.
+  detail Area council: Ikeja [m874, claim]
+  detail Paid on: 18 December [f12, claim]
+  still needed: Payment reference, from whoever reported it [since Tue 10:05, asked 2×]
 i3 conflict: payer on receipt "B. Obi" != submitter [f12]
 i4 ruling: no pick-up until payment_ref [lead m879, this issue only, team]
 i5 person: upset about delay, acknowledge first [m883]
@@ -32,20 +34,17 @@ next: if writes again without payment_ref, remind; if still pushing, tag lead
 ## How it works
 
 1. **Small separate items, not a paragraph.** Each has an ID, a kind, a value, its source and whether it is confirmed.
-2. **Unknowns are written down.** `payment_ref=?` tells the AI exactly what to ask for. What each issue type needs comes from its playbook.
+2. **What the team should see is on the board, not here.** Known facts and what is still needed are the issue's [details and waiting entries](issue.md#details). They are shown to the AI together with this memory.
 3. **Small changes only.** The AI adds, replaces or closes single items. Code applies the change, and the AI never rewrites the whole memory, because repeated rewriting loses details.
 4. **Old facts are replaced, not deleted.** If Ada corrects the date, the new one takes over and the old one is kept out of sight with its history.
-5. **Nothing is copied that lives elsewhere.** The first line, and counts such as `asked:2`, are filled in by code from the board and the log, so they can't be out of date.
+5. **Nothing is copied that lives elsewhere.** Everything above the memory's own items, and counts such as `asked 2×`, are filled in by code from the board and the log, so they can't be out of date. So is "claim": code knows whether the team or someone else said it.
 6. **References say why.** They are stored as links in both directions, so #031 also knows about #042, and a changed lesson leads to the open issues that use it.
 7. **Code checks every change.** The source must exist and the item must be of a known kind. If not, the AI is told and tries again.
-
-> **Changing, agreed 2026-12-23:** `need` and `have` move out of this memory and become the issue's [details and waiting entries](issue.md#details) on the board, where the team sees and edits them. The AI is shown them from there, so nothing is stored twice.
 
 ## Kinds of item
 
 | Kind | Use |
 |---|---|
-| `need`, `have` | Details this type of issue requires, missing or known |
 | `conflict` | Two things that don't agree |
 | `ruling` | A decision, who made it, and whether it is for this issue only |
 | `tried` | What was attempted and what happened |

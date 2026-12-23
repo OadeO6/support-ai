@@ -1,5 +1,6 @@
 // The examples from docs/first-version/camp/examples.md, as conversations with checks.
 // Checks look at outcomes: what is on the board, who was tagged, what was asked. Wording is free.
+import { readable } from '../../src/board/index.ts';
 import type { World } from './world.ts';
 
 type Check = (name: string, ok: boolean) => void;
@@ -34,7 +35,7 @@ export const examples: Example[] = [
   { id: 3, name: 'The lead wants more information', async play(w, check) {
     await leadWantsReference(w);
     check('one issue', w.issues().length === 1);
-    check('the issue waits for the reference', /ref/i.test(w.issues()[0]?.waitingFor ?? ''));
+    check('the issue waits for the reference', w.issues()[0]?.waiting.some((x) => /ref/i.test(x.what)) === true);
     check('Ada is asked for it', asksFor(w.said(), /ref/i));
     check('it will remember to ask next time', [...w.knowledge.items('project'), ...w.knowledge.playbooks().flatMap((b) => w.knowledge.items(`playbook:${b.name}`))].some((i) => /ref/i.test(i.text)));
   } },
@@ -130,7 +131,8 @@ export const examples: Example[] = [
   { id: 15, name: 'A leader reports for several people', async play(w, check) {
     await w.say('chief', 'Good afternoon. I am the leader from Epe council. 8 of my delegates have not received their camp IDs. Musa Bello and Joy Eze are part of them');
     check('one issue', w.issues().length === 1);
-    check('it lists the people named', w.issues()[0]?.affected.length === 2 || (w.issues()[0]?.affected.length ?? 0) >= 8);
+    const about = readable(w.issues()[0]?.description ?? []);
+    check('it lists the people named', /- \[ \] .*Musa Bello/.test(about) && /- \[ \] .*Joy Eze/.test(about));
     check('the other names are asked for', asksFor(w.said(), /name/i));
   } },
 ];

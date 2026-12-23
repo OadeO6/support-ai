@@ -1,4 +1,6 @@
 // Stories over several days that check whether the bot really gets better, played by a real AI.
+import { readable, type Issue } from '../../src/board/index.ts';
+import { sameName } from '../../src/shared/names.ts';
 import type { Example } from './examples.ts';
 import type { NewItem, Place } from '../../src/knowledge/index.ts';
 import type { World } from './world.ts';
@@ -7,6 +9,9 @@ const asks = (texts: string[], ...words: RegExp[]) => texts.some((t) => words.ev
 const holds = (w: World, word: RegExp, kind?: string) => w.learned().some((i) => word.test(i.text) && (!kind || i.kind === kind));
 const teach = (w: World, place: Place, ...add: NewItem[]) => w.knowledge.remember(place, { add }, { ...w.byAdmin });
 const REPORT = (name: string, council: string) => `Good afternoon, I paid for my ticket but I still have not gotten my camp ID. ${name}, ${council} council`;
+
+/** However the label is spelled. */
+const isA = (issue: Issue | undefined, kind: string) => issue?.labels.some((label) => sameName(label, kind)) === true;
 
 export const learning: Example[] = [
   { id: 101, name: 'The second case goes better than the first', async play(w, check) {
@@ -98,9 +103,9 @@ export const learning: Example[] = [
     check('it noted who she is, for this group only', w.app.interfaces.list(w.project).filter((c) => w.knowledge.items(`chat:${c.id}`).some((i) => i.kind === 'person' && /epe/i.test(i.text))).map((c) => c.slug).join() === 'support-group');
     await w.wait(26 * 60);
     await w.say('grace', 'Two of my delegates, Musa Bello and Joy Eze, have not received their camp IDs');
-    check('it knows her council', /epe/i.test([...w.issues().flatMap((i) => w.knowledge.items(`issue:${i.number}`)), ...w.app.interfaces.list(w.project).flatMap((c) => w.knowledge.items(`chat:${c.id}`))].map((i) => i.text).join(' ')));
+    check('it knows her council', /epe/i.test([...w.issues().flatMap((i) => [...i.details.map((d) => ({ text: d.value })), { text: readable(i.description) }, ...w.knowledge.items(`issue:${i.number}`)]), ...w.app.interfaces.list(w.project).flatMap((c) => w.knowledge.items(`chat:${c.id}`))].map((i) => i.text).join(' ')));
     check('and does not ask for it again', !asks(w.said(), /(which|what|your).*council/i));
-    check('one issue with both people', w.issues().length === 1 && w.issues()[0]?.affected.length === 2);
+    check('one issue with both people', w.issues().length === 1 && (readable(w.issues()[0]!.description).match(/- \[ \]/g) ?? []).length === 2);
     check('it is not known outside that group', w.knowledge.items('project').every((i) => !/grace|epe/i.test(i.text)));
   } },
   { id: 108, name: 'Something risky waits for the admin', async play(w, check) {
@@ -204,8 +209,8 @@ export const learning: Example[] = [
     const issues = w.issues();
     check('three issues, one for each person', issues.length === 3 && new Set(issues.map((i) => i.submitter.name)).size === 3);
     const of = (name: string) => issues.find((i) => i.submitter.name === name);
-    check('both missing IDs are the same kind', of('Ada')?.type === 'missing_camp_id' && of('Bola')?.type === 'missing_camp_id');
-    check('the roommate is another kind', of('Grace')?.type !== 'missing_camp_id');
+    check('both missing IDs are the same kind', isA(of('Ada'), 'missing_camp_id') && isA(of('Bola'), 'missing_camp_id'));
+    check('the roommate is another kind', !isA(of('Grace'), 'missing_camp_id'));
     // A tag or a reply: either way Ada is told about it.
     check('only Ada is asked for a reference', w.chat.sent.some((s) => (s.message.replyTo === toAda || s.message.tags.some((t) => t.name === 'Ada')) && /ref/i.test(s.message.text)) && !w.chat.sent.some((s) => s.message.tags.some((t) => t.name === 'Bola') && /ref/i.test(s.message.text)));
     check('at most two messages', w.said().length <= 2);
@@ -234,15 +239,15 @@ export const learning: Example[] = [
       ['transport', 'Asks about buses or lost their seat', 'Pick-up point'], ['medical', 'Needs medical help or special care', 'What kind of help is needed'], ['certificate', 'Needs a certificate of attendance', 'The name to print'],
     ];
     for (const [name, when, ask] of kinds) teach(w, `playbook:${name}`, { kind: 'when', text: when }, { kind: 'ask', text: ask });
-    for (let i = 0; i < 60; i++) w.board.create({ title: `${kinds[i % 12]![1]}`, type: kinds[i % 12]![0], submitter: { id: null, name: `Delegate ${i + 1}` } }, w.byAdmin);
+    for (let i = 0; i < 60; i++) w.board.create({ title: `${kinds[i % 12]![1]}`, labels: [kinds[i % 12]![0]], submitter: { id: null, name: `Delegate ${i + 1}` } }, w.byAdmin);
     await w.wait(1);
     await w.say('bola', 'Good evening. They debited me two times for one ticket please, 45k and another 45k. Bola Ade, Surulere');
     const mine = () => w.issues().filter((i) => i.submitter.name === 'Bola');
-    check('one issue of the right kind', mine().length === 1 && mine()[0]!.type === 'double_payment');
+    check('one issue of the right kind', mine().length === 1 && isA(mine()[0], 'double_payment'));
     check('it asks for both references', asks(w.said(), /ref/i));
     await w.say('grace', 'I was moved to Ikeja council on the system but I am from Epe. Grace Udo');
     const hers = w.issues().filter((i) => i.submitter.name === 'Grace');
-    check('the right kind again', hers.length === 1 && hers[0]!.type === 'wrong_council');
+    check('the right kind again', hers.length === 1 && isA(hers[0], 'wrong_council'));
     check('and does not ask what she already said', !asks(w.said(), /(which|what|right|correct) (area )?council/i));
     const tokens = w.runs().slice(-1)[0]!;
     check('one look stays under 90k tokens', tokens.tokensIn < 90_000);

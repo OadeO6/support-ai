@@ -9,21 +9,56 @@ export type Approval = 'none' | 'needed' | 'approved';
 /** `id` is the chat contact, such as 'c17', so two people with the same name stay apart. Null if typed in by hand. */
 export type Submitter = { id: string | null; name: string };
 
+/** A paragraph of the description, or one line of a checklist in it. `by` is who wrote it, null for the bot. */
+export type Written = { text: string; by: string | null };
+
+/** A fact about this issue. No label is decided beforehand: they come from what people say. */
+export type Detail = {
+  label: string;
+  value: string;
+  /** The message or file it came from, such as 'm870' or 'f12'. Null when someone typed it on the board. */
+  from: string | null;
+  /** Who put it here, null for the bot. The bot doesn't overwrite a person's. */
+  by: string | null;
+  /** People outside the team must not hear it. */
+  team: boolean;
+  /** The team member who said it is right. */
+  confirmedBy: string | null;
+  at: string;
+};
+export type NewDetail = { label: string; value: string; from?: string | null; team?: boolean };
+
+/** Something the issue can't go on without. A 'detail' is a missing one, and ends when a detail with that label is given. */
+export type Wait = {
+  kind: 'detail' | 'approval' | 'other';
+  what: string;
+  /** Who must provide it: a person or contact by ID, or words such as "the bank". Null is whoever reported the issue. */
+  who: string | null;
+  since: string;
+  /** How often they were asked since, and when last. Counted from the log. */
+  asked: number;
+  lastAsked: string | null;
+};
+export type NewWait = Pick<Wait, 'kind' | 'what'> & { who?: string | null };
+
 export type Issue = {
   number: number;
   title: string;
-  /** Free text such as 'missing_camp_id'. The project decides its own types. */
-  type: string;
+  /** What the problem is, in plain words, as it is understood now. */
+  description: Written[];
+  /** The project's own words for kinds of issue. None, one or several. */
+  labels: string[];
   submitter: Submitter;
-  affected: { name: string; sorted: boolean }[];
+  details: Detail[];
+  waiting: Wait[];
   status: Status;
   closeReason: CloseReason | null;
   duplicateOf: number | null;
   assignee: string | null;
   helpers: string[];
+  /** 'needed' while it waits for an approval. */
   approval: Approval;
-  /** What the issue can't continue without, in plain words. Null when nothing is missing. */
-  waitingFor: string | null;
+  approvedBy: string | null;
   urgent: boolean;
   resolution: string | null;
   /** The interface and message it came from. */
@@ -37,18 +72,23 @@ export type Issue = {
 
 export type NewIssue = {
   title: string;
-  type: string;
+  description?: string;
+  labels?: string[];
   submitter: Submitter;
-  affected?: { name: string; sorted: boolean }[];
+  details?: NewDetail[];
+  waiting?: NewWait[];
   urgent?: boolean;
   approval?: 'none' | 'needed';
-  waitingFor?: string | null;
   interfaceId?: string;
 };
 
-export type IssuePatch = Partial<Pick<Issue,
-  'title' | 'type' | 'submitter' | 'affected' | 'status' | 'closeReason' | 'duplicateOf' |
-  'assignee' | 'helpers' | 'approval' | 'waitingFor' | 'urgent' | 'resolution'>>;
+export type IssuePatch = Partial<Pick<Issue, 'title' | 'labels' | 'submitter' | 'status' | 'closeReason' | 'duplicateOf' | 'assignee' | 'helpers' | 'approval' | 'urgent' | 'resolution'>> & {
+  /** The whole text as it should read. Paragraphs that stay keep their writer. */
+  description?: string;
+  details?: { set?: NewDetail[]; remove?: string[]; confirm?: string[] };
+  /** `end` names what is no longer awaited, in its own words. */
+  waiting?: { add?: NewWait[]; end?: string[] };
+};
 
 export type LogEntry = {
   id: number;
@@ -59,19 +99,22 @@ export type LogEntry = {
   change: Change;
   /** 'opened', 'changed', 'note', 'file', 'memory', 'said', 'link', 'undo' */
   action: string;
+  /** The field, or one part of it: 'detail:Payment reference', 'waiting:Payment reference'. */
   field: string | null;
   before: unknown;
   after: unknown;
 };
 
 export type Note = { id: number; issue: number; by: string; text: string; at: string };
-export type IssueFile = { id: string; issue: number; name: string; mime: string; at: string };
+/** `summary` is one line saying what is in it, by the person in `summaryBy` or, when null, the bot. */
+export type IssueFile = { id: string; issue: number; name: string; mime: string; at: string; summary: string | null; summaryBy: string | null };
 
 export type IssueFilter = {
   status?: Status[];
   assignee?: string | null;
   submitterId?: string;
-  type?: string;
+  /** However it is written: 'Camp IDs' also finds 'camp_id'. */
+  label?: string;
   approval?: Approval;
   text?: string;
 };
@@ -88,7 +131,7 @@ export type BoardEvent =
 export interface Board {
   readonly project: string;
 
-  /** The same message, type and submitter returns the existing issue instead of opening another. */
+  /** The same message, submitter and first label (or title) returns the existing issue instead of opening another. */
   create(issue: NewIssue, change: Change): Issue;
   get(number: number): Issue | undefined;
   /** Newest first. */
@@ -98,6 +141,8 @@ export interface Board {
    * Rules: assigning, resolving, closing, and clearing or approving the approval tag need the word of a team
    * member. Anyone's word can reopen. Closing needs a reason, and a duplicate needs `duplicateOf`.
    * An open issue is in_progress when it has an assignee and new when it doesn't.
+   * The bot can't change or remove what a person wrote in the description, or overwrite a detail they set, unless the team says so.
+   * Labels that differ only in spelling are written the way the project already does.
    * `expectedVersion` refuses if the issue has changed since.
    */
   update(number: number, patch: IssuePatch, change: Change, expectedVersion?: number): Issue;
@@ -106,7 +151,14 @@ export interface Board {
   addNote(number: number, text: string, change: Change): Note;
   notes(number: number): Note[];
   addFile(number: number, file: { id: string; name: string; mime: string }, change: Change): void;
+  /** One line on what is in a file. The bot's gives way to a person's. */
+  describeFile(number: number, file: string, summary: string, change: Change): void;
   files(number: number): IssueFile[];
+
+  /** The labels in use, most used first, so they are used again. */
+  labels(): { label: string; issues: number }[];
+  /** The same for the labels of details. */
+  detailLabels(): { label: string; issues: number }[];
 
   log(number: number): LogEntry[];
   /** For other modules to record what they did to an issue, such as memory items or messages sent. */

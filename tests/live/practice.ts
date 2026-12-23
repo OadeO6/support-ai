@@ -55,7 +55,7 @@ for (;;) {
     else if (command === '/react') await world.react(who, message(first), rest[0] ?? '👍');
     else if (command === '/wait') await world.wait(Number.parseFloat(first ?? '1') * (first?.endsWith('h') ? 60 : 1));
     else if (command === '/board') {
-      for (const i of world.issues()) console.log(`  #${i.number} ${i.title} | ${i.status} | ${i.submitter.name} | with ${person(i.assignee)}${i.waitingFor ? ` | waiting for ${i.waitingFor}` : ''}${i.approval === 'none' ? '' : ` | approval ${i.approval}`}`);
+      for (const i of world.issues()) console.log(`  #${i.number} ${i.title} | ${i.status} | ${i.submitter.name} | with ${person(i.assignee)}${i.waiting.length ? ` | waiting for ${i.waiting.map((w) => w.what).join(', ')}` : ''}${i.approval === 'none' ? '' : ` | approval ${i.approval}`}`);
       if (world.issues().length === 0) console.log('  No issues yet.');
     } else if (command === '/memory') {
       console.log(world.memory().join('\n') || '  Nothing learned yet.');

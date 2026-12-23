@@ -16,7 +16,7 @@ Updated 2026-12-22. Details of each part are in [product/](../product/README.md)
 | 1 | Bot engine | Done | Built, with memory, learning and a terminal for every project. Tested with a real AI |
 | 2 | Simulator | Agreed in words. Screens needed | Not started. A simple practice chat exists in the terminal |
 | 3 | Dashboard | [Third round](../product/dashboard-design.md) being drawn in Figma, after the owner rejected the first two | The board, accounts, projects and people work underneath. No pages |
-| 4 | [Instructions as text](../product/instructions/README.md), flexible issues, and the web interface | Agreed 2026-12-23 | Being changed. The old structured documents still work |
+| 4 | [Instructions as text](../product/instructions/README.md), flexible issues, and the web interface | Agreed 2026-12-23 | Instructions and issues are built and tested. The web interface comes next |
 | 5 | WhatsApp connection | Mostly done | Not started |
 | 6 | Running it for real | To decide | Not started |
 | 7 | Going live with the camp | Draft instructions exist | Needs the team's input |
@@ -70,11 +70,12 @@ What the pages need underneath.
 - [x] A few values that code obeys become settings
 - [x] The draft: leave out one change, and fit it onto a text that was edited by hand meanwhile
 - [x] Our camp's instructions rewritten
-- [ ] All conversations replayed with a real AI. Camp 1, 4, 13 and interview 303 passed 15 of 15 on 2026-12-23
+- [ ] All conversations replayed with a real AI. Camp 1, 3, 4, 5, 6, 13, 15 and interview 303 passed on 2026-12-23. Still to do: the other camp stories, 101 to 117, 201 to 203, 301 and 302
 - [x] Telling "I learned it" from "your instructions cause this", in code
-- [ ] The same with a real AI, in stories of its own
+- [x] The same with a real AI: `support try corrections`, 20 of 20 on 2026-12-23
 - [x] Working on instructions from every interface only the admin uses
-- [ ] An issue's description, details, labels and list of what it waits for
+- [x] An issue's description, details, labels and list of what it waits for, tried with a camp and a parcel company
+- [ ] Renaming and merging labels, and a setting for when a wait is late
 - [ ] The web interface, and one shared conversation if the owner agrees
 
 ## 5. WhatsApp connection

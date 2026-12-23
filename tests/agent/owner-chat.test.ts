@@ -32,7 +32,7 @@ test('the owner talks to the bot from the terminal, as themselves, and it can ac
 
 test('asked why, it reads its own records from other chats, and only the admin can', async () => {
   const t = await withOwner();
-  t.script(use('create_issue', { source: 'm1', because: 'R6', title: 'No camp ID', type: 'missing_camp_id' }), done('Stayed quiet, because Tunde was already typing.'));
+  t.script(use('create_issue', { source: 'm1', because: 'R6', title: 'No camp ID', description: 'Paid on Friday, but no camp ID came.', labels: ['Missing camp ID'] }), done('Stayed quiet, because Tunde was already typing.'));
   await t.chat.say('g-support', ada, 'I paid but no camp ID');
   await t.settle();
   let refused = '';
@@ -70,7 +70,7 @@ test('the owner sees what every chat knows, and others see only their own', asyn
 
 test('"board" shows open and finished issues with their dates', async () => {
   const t = await withOwner();
-  for (const title of ['No ID', 'Wrong name']) t.board.create({ title, type: 'x', submitter: { id: null, name: 'Ada' } }, t.admin);
+  for (const title of ['No ID', 'Wrong name']) t.board.create({ title, submitter: { id: null, name: 'Ada' } }, t.admin);
   t.board.update(1, { status: 'resolved' }, t.admin);
   let seen = '';
   t.script(use('open', { id: 'board' }), (c) => { seen = lastResult(c); return done(); });

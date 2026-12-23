@@ -1,5 +1,6 @@
 // The admin's texts as code sees them: paragraphs, numbered rules and a few settings. People write freely; nothing here asks for a form.
 import { Refused } from '../shared/change.ts';
+import { kept } from '../shared/diff.ts';
 import { duration, minuteOfDay } from '../shared/time.ts';
 
 /** Blocks between empty lines, in order. A list keeps its items together, except where each item stands alone, as in a rule set. */
@@ -81,18 +82,6 @@ export function checkSettings(content: string, forInterface: boolean): string {
 }
 
 // ---- Fitting a draft onto a text the admin changed meanwhile
-
-/** For each part of `a`, where it stayed in `b`, or -1. */
-function kept(a: string[], b: string[]): number[] {
-  const same = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) same[i]![j] = a[i] === b[j] ? same[i + 1]![j + 1]! + 1 : Math.max(same[i + 1]![j]!, same[i]![j + 1]!);
-  const found = new Array<number>(a.length).fill(-1);
-  for (let i = 0, j = 0; i < a.length && j < b.length;) {
-    if (a[i] === b[j]) found[i++] = j++;
-    else if (same[i + 1]![j]! >= same[i]![j + 1]!) i++; else j++;
-  }
-  return found;
-}
 
 export type Step = { was: string[]; now: string[]; same: boolean; heading: string | null };
 /** `before` turned into `after`, step by step. Steps that aren't `same` are the changes. */

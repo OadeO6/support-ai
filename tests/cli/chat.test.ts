@@ -168,7 +168,7 @@ test('issues and people complete, and files are found and sent', async (t) => {
   const v = await visit(t);
   const camp = v.project('Camp');
   v.app.projects.people(camp.id).add({ name: 'Tunde', team: true });
-  v.app.board(camp.id).create({ title: 'Charged twice', type: 'x', submitter: { id: null, name: 'Bola' } }, { actor: { kind: 'bot' }, source: 'm1' });
+  v.app.board(camp.id).create({ title: 'Charged twice', submitter: { id: null, name: 'Bola' } }, { actor: { kind: 'bot' }, source: 'm1' });
   await v.type('g', 'i', 'v', 'e', ' ', '#');
   await v.until(/#1\s+Charged twice, from Bola/);
   await v.type(tab, 't', 'o', ' ', '@', 't');

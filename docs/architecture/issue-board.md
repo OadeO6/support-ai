@@ -16,18 +16,25 @@ Every change goes through the same functions, so the same checks apply no matter
 
 | Group | Functions |
 |---|---|
-| **Issues** | create, get, search, update details, change status, reopen |
-| **People** | assign, pick, add helper, set people affected, mark a person as sorted |
-| **Blockers** | add, clear, list by person |
-| **Links** | mark duplicate, link to a main issue, mark similar, split |
-| **Files and notes** | attach file, add private note |
-| **History** | read log, undo |
+| **Issues** | create, get, search, update, reopen |
+| **What an update can change** | title, description, labels, details, what it waits for, status, assignee, helpers, approval, urgent, resolution |
+| **Files and notes** | attach a file, say in one line what is in it, add a private note |
+| **Names in use** | labels and detail labels, most used first |
+| **History** | read the log, undo |
 
 Every change says who asked for it, who carried it out (a person or the bot), and which message or screen it came from. The change and its [log](../product/issue-board/log.md) entry are saved together or not at all.
 
+## What code makes sure of
+
+- **The bot never overwrites people.** Each paragraph of the description keeps its writer. The bot's version is refused if a person's words are missing or changed. It can't change or remove a detail that a person set, unless the team says so. Ticking someone off a checklist doesn't count as rewriting.
+- **A missing detail is one thing.** It is awaited under its label, and that ends when a detail with that label is set. So the two can't disagree.
+- **How often someone was asked** is counted from the log, never by the AI.
+- **Names are written one way.** "Camp IDs", "camp id" and "camp_id" become what the project already uses. For names that only look alike, such as "Payment ref", the bot is asked to think again.
+- **Each detail and each wait has its own log entry**, so one can be undone without touching the rest.
+
 ## Announcements
 
-`issue created`, `issue changed`, `blocker added`, `blocker cleared`, `issue resolved`, `issue reopened`
+`issue created`, `issue changed` with what changed, `issue resolved`, `issue closed`, `issue reopened`, `note added`
 
 Other modules react to these: the scheduler sets or cancels follow-ups, knowledge updates the issue memory, and interfaces tells people in the chat. The board doesn't know who is listening.
 

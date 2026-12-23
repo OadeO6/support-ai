@@ -9,7 +9,7 @@ import { ada, bola, fakeChat, lead, tunde } from '../helpers.ts';
 import { makePdf } from '../media/pdf.ts';
 import { done, everything, fail, lastResult, newest, setup, use } from './setup.ts';
 
-const report = (source = 'm1') => use('create_issue', { source, because: 'R6', title: 'Paid, no camp ID', type: 'missing_camp_id' });
+const report = (source = 'm1') => use('create_issue', { source, because: 'R6', title: 'Paid, no camp ID', description: 'Paid on Friday, but no camp ID came.', labels: ['Missing camp ID'] });
 const waitForPickup = (issue = 1) => use('wake_me', { after: '1 minute', reason: `See if anyone has picked up #${issue}. If not, ask the lead.`, because: '§14', issue, skip_if: 'assigned' });
 
 test('a clear issue is recorded quietly, and the lead is tagged if nobody takes it within a minute', async () => {
@@ -84,30 +84,38 @@ test('what the lead teaches in one chat is used in the other straight away', asy
   await t.chat.say('g-team', lead, 'for missing camp IDs always ask for the payment reference');
   await t.settle();
   let seen = '';
-  t.script((c) => { seen = everything(c); return use('create_issue', { source: 'm3', because: 'R6', title: 'No camp ID', type: 'missing_camp_id', memory: [{ kind: 'need', key: 'payment_ref', text: 'payment reference' }] }); },
+  t.script((c) => { seen = everything(c); return use('create_issue', { source: 'm3', because: 'R6', title: 'No camp ID', description: 'Paid on Friday, but no camp ID came.', labels: ['Missing camp ID'], needed: [{ label: 'Payment reference' }] }); },
     use('send_message', { text: '@c2 please send your payment reference.', because: 'k2', reply_to: 'm3', about: [1], purpose: 'ask_details' }), done());
   await t.chat.say('g-support', bola, 'no camp ID o');
   await t.settle();
   assert.match(seen, /missing_camp_id: Paid but has no camp ID/);
   assert.ok(!seen.includes('always ask for the payment reference'), 'the team chat itself must not appear in the support session');
   assert.deepEqual(t.inSupport(), [`@${bola.address} please send your payment reference.`]);
-  assert.equal(t.board.get(1)!.waitingFor, 'payment reference');
+  assert.deepEqual(t.board.get(1)!.waiting.map((w) => [w.kind, w.what, w.asked]), [['detail', 'Payment reference', 1]]);
   await t.app.close();
 });
 
-test('issue memory follows the person: details close the need, and how often it asked is counted by code', async () => {
+test('a detail that is given ends the wait for it, and how often it asked is counted by code', async () => {
   const t = await setup();
-  t.script(use('create_issue', { source: 'm1', because: 'R6', title: 'No camp ID', type: 'missing_camp_id', memory: [{ kind: 'need', key: 'payment_ref', text: 'payment reference' }] }),
+  t.script(use('create_issue', { source: 'm1', because: 'R6', title: 'No camp ID', description: 'Paid on Friday, but no camp ID came.', labels: ['Missing camp ID'], needed: [{ label: 'Payment reference' }] }),
     use('send_message', { text: 'Please send your payment reference.', because: '§5', reply_to: 'm1', about: [1], purpose: 'ask_details' }), done());
   await t.chat.say('g-support', ada, 'no camp ID');
   await t.settle();
   let seen = '';
-  t.script((c) => { seen = newest(c); return use('update_memory', { issue: 1, source: 'm3', add: [{ kind: 'have', key: 'payment_ref', text: '88213', claim: true }] }); }, done());
+  t.script((c) => { seen = newest(c); return use('update_issue', { issue: 1, source: 'm3', because: '§5', details: [{ label: 'payment references', value: '88213' }], files: [{ file: 'f1', says: 'A receipt that can\'t be opened' }] }); }, done());
   await t.chat.say('g-support', ada, '88213', { files: [{ name: 'receipt.pdf', mime: 'application/pdf', read: async () => new Uint8Array([1]) }] });
   await t.settle();
   assert.match(seen, /ask_details ×1, last m2/);
-  assert.equal(t.board.get(1)!.waitingFor, null);
-  assert.equal(t.board.files(1).length, 1);
+  assert.match(seen, /still needed: Payment reference, from whoever reported it \[since [^\]]*, asked 1×/);
+  assert.match(seen, /<labels_in_use>\\nLabels: Missing camp ID/);
+  const issue = t.board.get(1)!;
+  assert.deepEqual(issue.waiting, []);
+  assert.deepEqual(issue.details.map((d) => [d.label, d.value, d.from, d.by]), [['Payment reference', '88213', 'm3', null]]);
+  assert.deepEqual(t.board.files(1).map((f) => f.summary), ["A receipt that can't be opened"]);
+  t.script((c) => { seen = newest(c); return done(); });
+  await t.chat.say('g-support', ada, 'is that enough?');
+  await t.settle();
+  assert.match(seen, /detail Payment reference: 88213 \[m3, claim\]/, 'her word is a claim, without the AI having to say so');
   await t.app.close();
 });
 
@@ -115,8 +123,8 @@ test('an action must name real words, and IDs never reach people', async () => {
   const t = await setup();
   const refusals: string[] = [];
   t.script(
-    use('create_issue', { source: 'm1', because: 'S99', title: 'x', type: 'y' }),
-    (c) => { refusals.push(lastResult(c)); return use('create_issue', { source: 'm77', because: 'R6', title: 'x', type: 'y' }); },
+    use('create_issue', { source: 'm1', because: 'S99', title: 'x', description: 'y' }),
+    (c) => { refusals.push(lastResult(c)); return use('create_issue', { source: 'm77', because: 'R6', title: 'x', description: 'y' }); },
     (c) => { refusals.push(lastResult(c)); return use('send_message', { text: 'See m1 about c1', because: 'judgement', purpose: 'inform' }); },
     (c) => { refusals.push(lastResult(c)); return use('send_message', { chat: 'family', text: 'hi', because: 'judgement', purpose: 'inform' }); },
     (c) => { refusals.push(lastResult(c)); return done(); },
@@ -187,7 +195,7 @@ test('a change on the dashboard reaches the bot, but its own changes do not wake
   t.script((c) => { seen = newest(c); return done(); });
   t.board.update(1, { assignee: t.p.tunde }, t.admin);
   await t.settle();
-  assert.match(seen, /On the dashboard, Admin changed status and assignee/);
+  assert.match(seen, /On the dashboard, Admin changed its status and who has it/);
   assert.equal(t.main.state.callCount, calls + 1);
   await t.app.close();
 });

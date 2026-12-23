@@ -3,8 +3,10 @@
 //   ./support try learn           the learning stories
 //   ./support try owner           the owner asking from the terminal
 //   ./support try interviews      working out instructions with an admin
+//   ./support try corrections     being corrected, and a business that isn't a camp
 //   ./support try 4 5 101         only these
 //   ./support try learn --times 3 --model provider/model --details
+import { corrections } from '../../tests/live/corrections.ts';
 import { examples } from '../../tests/live/examples.ts';
 import { interviews } from '../../tests/live/interviews.ts';
 import { learning } from '../../tests/live/learning.ts';
@@ -23,7 +25,9 @@ const times = repeat >= 0 ? Number(args[repeat + 1]) : 1;
 const wanted = args.filter((a, i) => /^\d+$/.test(a) && !['--model', '--times'].includes(args[i - 1] ?? '')).map(Number);
 const { models, order, perMinute } = await loadModels(model);
 const turn = perMinute ? pace(perMinute) : undefined;
-const pool = wanted.length > 0 ? [...examples, ...learning, ...owner, ...interviews].filter((e) => wanted.includes(e.id)) : args.includes('learn') ? learning : args.includes('owner') ? owner : args.includes('interviews') ? interviews : examples;
+const groups = { learn: learning, owner, interviews, corrections };
+const grouped = Object.entries(groups).filter(([name]) => args.includes(name)).flatMap(([, list]) => list);
+const pool = wanted.length > 0 ? [...examples, ...Object.values(groups).flat()].filter((e) => wanted.includes(e.id)) : grouped.length > 0 ? grouped : examples;
 const chosen = Array.from({ length: times }, () => pool).flat();
 
 let passed = 0; let total = 0; let cost = 0; let tokens = 0;

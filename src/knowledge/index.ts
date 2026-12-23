@@ -42,7 +42,7 @@ const isRules = (path: string) => /(^|\/)rules\.md$/.test(path);
 const isSettings = (path: string) => /(^|\/)settings\.md$/.test(path);
 /** Kinds where there is only ever one item in a place. */
 const SINGLE: Kind[] = ['next', 'when'];
-const NEEDS_KEY: Kind[] = ['need', 'have', 'ref'];
+const NEEDS_KEY: Kind[] = ['ref'];
 /** What may rest on a finished issue instead of on someone's words. The rest needs a team member to have said it. */
 const OBSERVABLE: Kind[] = ['when', 'check', 'cause', 'handler', 'avoid', 'habit'];
 const MAX_TEXT = 300;
@@ -285,7 +285,7 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
           if (!proposed) {
             for (const row of [...active.values()]) {
               const replaces = SINGLE.includes(item.kind) ? row.kind === item.kind
-                : key !== null && row.key === key && (row.kind === item.kind || (item.kind === 'have' && row.kind === 'need')) && !(levelOf(place) === 'chat' && item.kind === 'person');
+                : key !== null && row.key === key && row.kind === item.kind && !(levelOf(place) === 'chat' && item.kind === 'person');
               if (replaces) { end(row, 'replaced', id, change); active.delete(row.id); closed.push(row); }
             }
           }

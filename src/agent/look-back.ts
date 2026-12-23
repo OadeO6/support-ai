@@ -4,6 +4,7 @@ import type { Board, Issue } from '../board/index.ts';
 import type { Interface, Interfaces, Message } from '../interfaces/index.ts';
 import type { Knowledge, Words } from '../knowledge/index.ts';
 import type { Project, ProjectPeople } from '../projects/index.ts';
+import { sameName } from '../shared/names.ts';
 import { shortTime } from '../shared/time.ts';
 import type { Store } from './store.ts';
 import { markedText } from './prompt.ts';
@@ -78,15 +79,16 @@ export function lookBackOnIssue(parts: LookBackParts, number: number): Material 
     if (message) interfaces.history(project.id, message.interfaceId, { after: id, limit: 3 }).forEach(add);
   }
   const story = [...messages.values()].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))).slice(-60);
-  const alike = board.list({ type: issue.type }).filter((i) => i.number !== number && !open(i)).slice(0, 5);
+  const alike = board.list().filter((i) => i.number !== number && !open(i) && i.labels.some((a) => issue.labels.some((b) => sameName(a, b)))).slice(0, 5);
+  const books = knowledge.playbooks().filter((p) => issue.labels.some((label) => sameName(p.name, label)));
   const log = board.log(number).filter((e) => e.action !== 'memory' && e.action !== 'said');
   const { words, system, basics } = shared(parts);
   return {
     chat, words, system,
-    prompt: `${basics}${block('playbook_for_this_kind', knowledge.playbooks().some((p) => p.name === issue.type) ? [playbookText(issue.type, knowledge, look.timeZone)] : [`There is no playbook for ${issue.type} yet.`])}`
+    prompt: `${basics}${block('playbook_for_this_kind', books.length ? books.map((p) => playbookText(p.name, knowledge, look.timeZone)) : [`There is no playbook for ${issue.labels.length ? issue.labels.map((l) => `"${plain(l, 60)}"`).join(' or ') : 'this kind of issue'} yet.`])}`
       + block('people_memory', [...new Set([issue.assignee, ...issue.helpers])].flatMap((id) => (id ? knowledge.items(`person:${id}`).map((i) => `${id} ${itemLine(i, look.timeZone)}`) : [])))
-      + block('earlier_issues_of_this_kind', alike.map((i) => issueText({ board, knowledge, people, look }, i.number)))
-      + block('issue', [issueText({ board, knowledge, people, look }, number)])
+      + block('earlier_issues_of_this_kind', alike.map((i) => issueText({ board, knowledge, people, look, interfaces, project: project.id }, i.number)))
+      + block('issue', [issueText({ board, knowledge, people, look, interfaces, project: project.id }, number)])
       + block('what_changed', log.slice(-40).map((e) => `${shortTime(e.at, look.timeZone)} ${e.action}${e.field ? ` ${e.field}` : ''}: ${plain(JSON.stringify(e.before), 120)} → ${plain(JSON.stringify(e.after), 200)}${e.change.onWordOf ? ` on the word of ${people.get(e.change.onWordOf)?.name ?? e.change.onWordOf}` : ''}`))
       + block('conversation', story.map((m) => messageLine(m, look)))
       + `#${number} is now ${issue.status}. Look back over it. First complete the issue's own memory with its cause and fix, if they are known. Then improve the playbook for this kind of issue, and anything else worth keeping.`,

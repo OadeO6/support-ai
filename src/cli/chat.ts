@@ -276,7 +276,7 @@ export async function conversation(app: App, screen: Screen, options: { project?
     { name: 'board', group: 'This project', about: 'The open issues', run: () => {
       const people = app.projects.people(here.project.id);
       const issues = app.board(here.project.id).list({ status: ['new', 'in_progress'] });
-      screen.note(issues.map((i) => `${accent(`#${i.number}`)} ${bold(safe(i.title))}${i.urgent ? ` ${warn('urgent')}` : ''}\n${dim(`   from ${safe(i.submitter.name)} · ${i.assignee ? `with ${people.get(i.assignee)?.name}` : 'nobody assigned'}${i.waitingFor ? ` · waiting for ${safe(i.waitingFor)}` : ''}${i.approval === 'needed' ? ' · needs approval' : ''}`)}`).join('\n') || dim('Nothing is open.'));
+      screen.note(issues.map((i) => `${accent(`#${i.number}`)} ${bold(safe(i.title))}${i.urgent ? ` ${warn('urgent')}` : ''}\n${dim(`   from ${safe(i.submitter.name)} · ${i.assignee ? `with ${people.get(i.assignee)?.name}` : 'nobody assigned'}${i.waiting.length ? ` · waiting for ${safe(i.waiting.map((w) => w.what).join(', '))}` : ''}`)}`).join('\n') || dim('Nothing is open.'));
     } },
     { name: 'memory', group: 'This project', about: 'What it has learned', run: () => {
       const knowledge = app.knowledge(here.project.id);

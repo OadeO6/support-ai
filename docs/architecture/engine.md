@@ -87,5 +87,5 @@ It moves to the next account and carries on from the same step. If none work, it
 
 - `support practice` lets you play Ada, the group lead or others in a made-up camp, and skip time. Nothing is kept.
 - `support test` checks the code with a pretend AI.
-- `support try` plays the [camp's examples](../first-version/camp/examples.md) with a real AI, skipping the waiting. `support try learn` plays the learning stories, which run over several days, `support try owner` the owner's questions, and `support try interviews` working out instructions with an admin played by another AI, which holds back what it isn't asked about. `support try 4 5 --details` plays only those and shows each step. `--model provider/model` compares models.
+- `support try` plays the [camp's examples](../first-version/camp/examples.md) with a real AI, skipping the waiting. `support try learn` plays the learning stories, which run over several days, `support try owner` the owner's questions, `support try corrections` being corrected and a business that isn't a camp, and `support try interviews` working out instructions with an admin played by another AI, which holds back what it isn't asked about. `support try 4 5 --details` plays only those and shows each step. `--model provider/model` compares models.
 - Accounts are [connected](../providers/connecting.md) with `support login`.

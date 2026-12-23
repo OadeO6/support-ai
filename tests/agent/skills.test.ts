@@ -130,7 +130,7 @@ test('the skill stays readable across a long conversation, and the draft survive
 test('the admin\'s own words behind an action are kept, and a correction shows when learning would change nothing', async () => {
   const t = await withOwner();
   const HERE = 'interfaces/support-group/instructions.md';
-  t.script(use('create_issue', { source: 'm1', because: 'R6', title: 'No camp ID', type: 'missing_camp_id' }), use('send_message', { text: `@${t.p.lead} who should handle #1?`, because: '§14, R6', reply_to: 'm1', about: [1], purpose: 'ask_who_handles' }), done('Asked at once (§14).'));
+  t.script(use('create_issue', { source: 'm1', because: 'R6', title: 'No camp ID', description: 'Paid on Friday, but no camp ID came.', labels: ['Missing camp ID'] }), use('send_message', { text: `@${t.p.lead} who should handle #1?`, because: '§14, R6', reply_to: 'm1', about: [1], purpose: 'ask_who_handles' }), done('Asked at once (§14).'));
   await t.chat.say('g-support', ada, 'I paid but no camp ID');
   await t.settle();
 

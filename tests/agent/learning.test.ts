@@ -11,7 +11,7 @@ import { done, everything, fail, lastResult, newest, setup, use } from './setup.
 
 const BOOK = 'playbook:missing_camp_id' as const;
 const HOUR = 3_600_000;
-const report = (source: string) => use('create_issue', { source, because: 'R6', title: 'Paid, no camp ID', type: 'missing_camp_id' });
+const report = (source: string) => use('create_issue', { source, because: 'R6', title: 'Paid, no camp ID', description: 'Paid on Friday, but no camp ID came.', labels: ['Missing camp ID'] });
 /** Every playbook starts with what it covers. */
 const when = { kind: 'when', text: 'Paid but no camp ID' };
 const learn = (source: string, add: NewItem[], more: Record<string, unknown> = {}) => use('learn', { where: BOOK, source, add: [...(add.some((i) => i.kind === 'rule') ? [] : [when]), ...add] as any, risky: false, tell: 'I will do it that way.', ...more } as any);
@@ -50,7 +50,7 @@ test('something risky needs the admin, even if the AI calls it safe, and does no
   const said: string[] = [];
   const keep = (c: TranscriptContext) => said.push(lastResult(c));
   t.script(learn('m1', [{ kind: 'approval', text: "Name changes don't need the leader's approval" }], { where: 'playbook:name_change' }),
-    (c) => { keep(c); return use('create_issue', { source: 'm1', because: 'k2', title: 'x', type: 'y' }); }, (c) => { keep(c); return done(); });
+    (c) => { keep(c); return use('create_issue', { source: 'm1', because: 'k2', title: 'x', description: 'y' }); }, (c) => { keep(c); return done(); });
   await t.chat.say('g-team', tunde, 'from now on we dont need leader approval for name changes');
   await t.settle();
   assert.match(said[0]!, /NOT in effect.*needs a yes from Admin/);
@@ -148,7 +148,7 @@ test('a playbook is shown when its kind of issue comes up, and its steps become 
   t.knowledge.remember(BOOK, { add: [{ kind: 'when', text: 'Paid but no camp ID' }, { kind: 'ask', key: 'payment_ref', text: 'Payment reference' }] }, { actor: { kind: 'bot' }, source: 'm0', onWordOf: t.p.lead });
   let result = '';
   for (let n = 1; n <= 3; n++) {
-    t.main.setResponses([use('create_issue', { source: `m${n * 2 - 1}`, because: 'k2', title: 'No ID', type: 'missing_camp_id', submitter: undefined } as any), (c) => { result = lastResult(c); return done(); }]);
+    t.main.setResponses([use('create_issue', { source: `m${n * 2 - 1}`, because: 'k2', title: 'No ID', description: 'Paid on Friday, but no camp ID came.', labels: ['Missing camp ID'], submitter: undefined } as any), (c) => { result = lastResult(c); return done(); }]);
     await t.chat.say('g-support', { address: `23480200000${n}0`, name: `Person ${n}` }, 'no camp ID');
     await t.settle();
     assert.match(result, /Playbook missing_camp_id.*k2 ask payment_ref/s);
@@ -193,7 +193,7 @@ test('after an issue is resolved it looks back, changes only memory, and tells t
   await t.lookBack(31_000);
   assert.match(seen, /looking back over your team/);
   assert.match(seen, /the payer had a different name/);
-  assert.match(seen, /There is no playbook for missing_camp_id yet/);
+  assert.match(seen, /There is no playbook for \\"Missing camp ID\\" yet/);
   assert.deepEqual([...tools].sort(), ['learn', 'leave_question', 'open', 'search', 'tell_admin', 'update_memory']);
   assert.equal(t.knowledge.items(BOOK).length, 3);
   assert.equal(t.knowledge.items('issue:1')[0]!.kind, 'cause');
@@ -211,7 +211,7 @@ test('a duplicate teaches nothing, and an issue that comes back is looked at aga
   t.script(done());
   await t.lookBack(61_000);
   const calls = t.main.state.callCount;
-  t.board.create({ title: 'Again', type: 'missing_camp_id', submitter: { id: 'c1', name: 'Ada' } }, t.admin);
+  t.board.create({ title: 'Again', labels: ['missing_camp_id'], submitter: { id: 'c1', name: 'Ada' } }, t.admin);
   t.board.update(2, { status: 'closed', closeReason: 'duplicate', duplicateOf: 1 }, t.admin);
   await t.lookBack(HOUR);
   assert.equal(t.main.state.callCount, calls);
@@ -360,7 +360,7 @@ test('nobody becomes the usual handler after one case, and small clarifications 
   await t.lookBack(61_000);
   assert.match(results.join(), /Nobody has handled this kind of issue twice/);
 
-  const second = t.board.create({ title: 'No ID', type: 'missing_camp_id', submitter: { id: null, name: 'Bola' } }, t.admin).number;
+  const second = t.board.create({ title: 'No ID', labels: ['missing_camp_id'], submitter: { id: null, name: 'Bola' } }, t.admin).number;
   t.board.update(second, { assignee: t.p.tunde }, t.admin); t.board.update(second, { status: 'resolved' }, t.admin);
   const told = t.inTeam().length;
   t.main.setResponses(Array.from({ length: 8 }, () => (c: TranscriptContext) => {
