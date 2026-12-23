@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { NotSaved } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -27,13 +27,14 @@ const startAtEnd = (box: HTMLTextAreaElement | null) => box?.setSelectionRange(b
  */
 export function Editable({ number, field, label, text, version, className, children }: Props) {
   const [writing, setWriting] = useState<{ mine: string; from: string; version: number; theirs?: string } | null>(null);
+  const wrote = useRef(false);
   const change = useChange();
   const fresh = useFreshIssue();
   if (!writing) {
     return (
       <div className="group/edit relative">
         <div className={className}>{children}</div>
-        <button type="button" aria-label={`Change the ${label}`} onClick={() => { if (!window.getSelection()?.toString()) setWriting({ mine: text, from: text, version }); }} className="absolute -inset-x-2 -inset-y-1 cursor-text rounded-lg outline-none group-hover/edit:ring-1 group-hover/edit:ring-border focus-visible:ring-2 focus-visible:ring-ring/60" />
+        <button type="button" autoFocus={wrote.current} aria-label={`Change the ${label}`} onClick={() => { if (!window.getSelection()?.toString()) { wrote.current = true; setWriting({ mine: text, from: text, version }); } }} className="absolute -inset-x-2 -inset-y-1 cursor-text rounded-lg outline-none group-hover/edit:ring-1 group-hover/edit:ring-border focus-visible:ring-2 focus-visible:ring-ring/60" />
       </div>
     );
   }

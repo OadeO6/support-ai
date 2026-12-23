@@ -21,13 +21,13 @@ function Row({ card, wait, to, selected }: { card: Card; wait: WaitShown; to: st
   const asked = useAsked();
   const phone = usePhone();
   const number = <span className="shrink-0 text-meta text-faint md:w-10">{numberText(card.number)}</span>;
-  const link = <Link to={to} className="min-w-0 truncate text-sm font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/60 focus-visible:after:ring-inset max-md:flex-1 md:w-[320px]">{wait.what}</Link>;
+  const link = <Link to={to} className="line-clamp-2 min-w-0 text-sm font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/60 focus-visible:after:ring-inset max-md:flex-1 md:line-clamp-1 md:w-[320px]">{wait.what}</Link>;
   if (phone) {
     return (
       <li className="relative flex flex-col gap-0.5 border-b px-4 py-3">
-        <div className="flex items-center gap-3">{link}<Waited wait={wait} /></div>
+        <div className="flex items-start gap-3">{link}<Waited wait={wait} /></div>
         <div className="flex items-center gap-2"><StatusMark status={card.status} />{number}<span className="truncate text-meta text-muted-foreground">{card.title}</span></div>
-        <span className="text-meta text-faint">{asked(wait)}</span>
+        <div className="flex items-center justify-between gap-3"><span className="text-meta text-faint">{asked(wait)}</span><Assignee card={card} faceOnly /></div>
       </li>
     );
   }

@@ -1,4 +1,4 @@
-import { PointerActivationConstraints, PointerSensor, PreventSelection } from '@dnd-kit/dom';
+import { Accessibility, PointerActivationConstraints, PointerSensor, PreventSelection } from '@dnd-kit/dom';
 import { DragDropProvider, useDroppable } from '@dnd-kit/react';
 import { Plus } from 'lucide-react';
 import { useState, type ComponentProps, type ReactNode } from 'react';
@@ -24,8 +24,9 @@ const sensors = [PointerSensor.configure({
 /**
  * Without the part that clears every text selection until the card has settled. It would take the cursor out of the box that
  * opens on a drop, and what is typed there would be lost. The cards can't be selected in the first place.
+ * And without the part for the keyboard, which makes every card one more stop on the way: its link and its button do the same.
  */
-const plugins: ComponentProps<typeof DragDropProvider>['plugins'] = (defaults) => defaults.filter((plugin) => plugin !== PreventSelection);
+const plugins: ComponentProps<typeof DragDropProvider>['plugins'] = (defaults) => defaults.filter((plugin) => plugin !== PreventSelection && plugin !== Accessibility);
 const FIRST = 20;
 
 type Props = { data: BoardData; open: Card[]; display: Display; selected: number | null; linkTo: (issue: number) => string; onNew: (mine: boolean) => void; onOlder: (which: 'resolved' | 'closed') => void };
@@ -35,6 +36,8 @@ export function Board({ data, open, display, selected, linkTo, onNew, onOlder }:
   const change = useChange();
   const assign = useAssign();
   const [assigning, setAssigning] = useState<number | null>(null);
+  // Dropped where only someone's issues are. It stays there while they are chosen, and goes back when nobody is.
+  const [dropped, setDropped] = useState<number | null>(null);
   const [finishing, setFinishing] = useState<{ card: Card; as: 'resolved' | 'closed' } | null>(null);
   const [showClosed, setShowClosed] = useState(false);
   const closed = display.closed || showClosed;
@@ -43,13 +46,15 @@ export function Board({ data, open, display, selected, linkTo, onNew, onOlder }:
     if (card.status === to) return;
     if (to === 'resolved' || to === 'closed') setFinishing({ card, as: to });
     else if (isFinished(card)) change.mutate({ number: card.number, patch: { status: 'new', ...(to === 'new' && { assignee: null }) }, done: `${numberText(card.number)} is open again` });
-    else if (to === 'in_progress') setAssigning(card.number);
+    else if (to === 'in_progress') { setDropped(card.number); setAssigning(card.number); }
     else assign(card.number, null);
   };
   const cards = (list: Card[]) => list.map((card) => (
-    <IssueCard key={card.number} card={card} to={linkTo(card.number)} selected={selected === card.number} assigning={assigning === card.number} onAssigning={(now) => setAssigning(now ? card.number : null)} />
+    <IssueCard key={card.number} card={card} to={linkTo(card.number)} selected={selected === card.number} assigning={assigning === card.number} dropped={dropped === card.number}
+      onAssigning={(now) => { setAssigning(now ? card.number : null); if (!now) setDropped(null); }} />
   ));
-  const column = (status: 'new' | 'in_progress') => sorted(open.filter((c) => c.status === status), display.sort);
+  const held = open.filter((c) => c.number === dropped);
+  const column = (status: 'new' | 'in_progress') => [...(status === 'in_progress' ? held : []), ...sorted(open.filter((c) => c.status === status && c.number !== dropped), display.sort)];
 
   return (
     <DragDropProvider sensors={sensors} plugins={plugins} onDragEnd={({ canceled, operation }) => { const card = operation.source?.data.card as Card | undefined; if (!canceled && card && operation.target) drop(card, operation.target.id as Status); }}>
@@ -100,8 +105,8 @@ function Column({ status, count, note, onAdd, more, children }: { status: Status
 function Folded({ count, onOpen }: { count: number; onOpen: () => void }) {
   const { ref, isDropTarget } = useDroppable({ id: 'closed' });
   return (
-    <button ref={ref} type="button" onClick={onOpen} aria-label={`Show ${count} closed`} className={cn('flex w-9 shrink-0 flex-col items-center gap-2.5 rounded-lg pt-3 text-meta text-faint outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60', isDropTarget && 'bg-muted')}>
-      <StatusMark status="closed" /><span>{count}</span><span className="text-sm font-semibold text-foreground [writing-mode:vertical-rl]">Closed</span>
+    <button ref={ref} type="button" onClick={onOpen} className={cn('flex w-9 shrink-0 flex-col items-center gap-2.5 rounded-lg pt-3 text-meta text-faint outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60', isDropTarget && 'bg-muted')}>
+      <StatusMark status="closed" /><span className="sr-only">Show</span><span>{count}</span><span className="text-sm font-semibold text-foreground [writing-mode:vertical-rl]">Closed</span>
     </button>
   );
 }

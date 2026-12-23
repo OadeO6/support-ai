@@ -19,7 +19,7 @@ export const THIS_WEEK: Older = { resolved: 0, closed: 0 };
 export function useBoard(query: Partial<Record<FilterName, string[]>> = {}, finished = THIS_WEEK) {
   const { id } = useProject();
   return useQuery({
-    queryKey: ['project', id, 'board', query, finished],
+    queryKey: ['project', id, 'board', 'cards', query, finished],
     queryFn: () => ask(project.board.$get({ param: { project: id }, query: { ...query, resolved: String(finished.resolved), closed: String(finished.closed) } } as never)),
     placeholderData: keepPreviousData,
   });
@@ -71,11 +71,16 @@ export function useChange() {
 }
 /** Gives an issue to someone, or takes it from whoever has it. The line at the bottom says who, so a slip is noticed in time. */
 export function useAssign() {
+  const { id } = useProject();
+  const client = useQueryClient();
+  const refresh = useRefresh();
   const change = useChange();
   const nameOf = useNameOf();
   return (number: number, person: Who | null) => {
+    // Shown before the server has answered, so a card that was dropped doesn't jump back for a moment.
+    client.setQueriesData<BoardData>({ queryKey: ['project', id, 'board', 'cards'] }, (data) => data && { ...data, open: data.open.map((c) => (c.number === number ? { ...c, assignee: person, status: person ? 'in_progress' : 'new' } : c)) });
     const name = person && firstName({ name: nameOf(person) });
-    change.mutate({ number, patch: { assignee: person?.id ?? null }, done: name ? `${numberText(number)} assigned to ${name === 'You' ? lowerFirst(name) : name}` : `Nobody has ${numberText(number)} now` });
+    change.mutate({ number, patch: { assignee: person?.id ?? null }, done: name ? `${numberText(number)} assigned to ${name === 'You' ? lowerFirst(name) : name}` : `Nobody has ${numberText(number)} now` }, { onError: () => void refresh(number) });
   };
 }
 export function useUndo() {

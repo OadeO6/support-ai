@@ -32,7 +32,8 @@ const FIELDS: Record<string, string> = { title: 'changed the title', description
 /** What a finished or reopened issue changes along the way needs no line of its own. */
 const FOLLOWS = ['closeReason', 'duplicateOf', 'resolution', 'status'];
 
-export function activity(log: LogEntry[], who: Named, reporter: Who): Activity[] {
+/** `finished` is whether the issue is resolved or closed now: then it is reopened first, and nothing on it can be undone. */
+export function activity(log: LogEntry[], who: Named, reporter: Who, finished: boolean): Activity[] {
   const batches = new Map<number, LogEntry[]>();
   // The assistant's memory is its own, and isn't shown on the page.
   for (const entry of log) if (entry.action !== 'memory') batches.set(entry.batch, [...(batches.get(entry.batch) ?? []), entry]);
@@ -43,7 +44,7 @@ export function activity(log: LogEntry[], who: Named, reporter: Who): Activity[]
     return {
       id: first.id, at: first.at, by: actor.kind === 'person' ? { kind: 'person', who: who(actor.personId) } : { kind: actor.kind === 'bot' ? 'assistant' : 'system' },
       did, main, wordOf: actor.kind === 'bot' && onWordOf ? who(onWordOf) : null,
-      note: first.action === 'note' ? String(first.after) : null, undo: first.action === 'changed' && !finishes(entries),
+      note: first.action === 'note' ? String(first.after) : null, undo: first.action === 'changed' && !finished && !finishes(entries),
     };
   });
 }
@@ -83,7 +84,9 @@ function told(entries: LogEntry[], who: Named, reporter: Who): { did: string; ma
   const helpers = of('helpers');
   if (helpers) {
     const [before, after] = [helpers.before, helpers.after] as [string[], string[]];
-    const names = (ids: string[], without: string[]) => listed(ids.filter((id) => !without.includes(id)).map((id) => firstName(who(id))));
+    const { actor } = first.change;
+    const names = (ids: string[], without: string[]) => listed(ids.filter((id) => !without.includes(id) && !(actor.kind === 'person' && actor.personId === id)).map((id) => firstName(who(id))));
+    if (actor.kind === 'person' && after.includes(actor.personId) !== before.includes(actor.personId)) parts.push(after.includes(actor.personId) ? 'is helping' : 'stopped helping');
     if (names(after, before)) parts.push(`added ${names(after, before)} to help`);
     if (names(before, after)) parts.push(`took ${names(before, after)} off helping`);
   }

@@ -26,16 +26,18 @@ type Props = {
   align?: 'start' | 'end';
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** What Escape does, when that is more than closing. */
+  escape?: string | undefined;
 };
 
 /** Who has this issue. Choosing someone gives it to them at once. */
-export function AssignIssue({ card, ...props }: Pick<Props, 'trigger' | 'align' | 'open' | 'onOpenChange'> & { card: Pick<Card, 'number' | 'labels' | 'assignee'> }) {
+export function AssignIssue({ card, ...props }: Pick<Props, 'trigger' | 'align' | 'open' | 'onOpenChange' | 'escape'> & { card: Pick<Card, 'number' | 'labels' | 'assignee'> }) {
   const assign = useAssign();
   return <AssignMenu {...props} placeholder={`Assign ${numberText(card.number)} to...`} labels={card.labels} chosen={card.assignee ? [card.assignee.id!] : []} nobody={card.assignee !== null} onChoose={(person) => assign(card.number, person)} />;
 }
 
 /** Choosing someone on the team, the same everywhere: you, then who fixed most like this, then everyone with how many they have open. */
-export function AssignMenu({ trigger, placeholder, labels, chosen, onChoose, nobody = false, without = [], align = 'start', open: given, onOpenChange }: Props) {
+export function AssignMenu({ trigger, placeholder, labels, chosen, onChoose, nobody = false, without = [], align = 'start', open: given, onOpenChange, escape }: Props) {
   const { me } = useProject();
   const [own, setOwn] = useState(false);
   const [search, setSearch] = useState('');
@@ -61,7 +63,7 @@ export function AssignMenu({ trigger, placeholder, labels, chosen, onChoose, nob
     <>
       <Pop title={placeholder.replace(/\.+$/, '')} trigger={trigger} align={align} open={open} onOpenChange={change}>
         {() => (
-          <SearchMenu placeholder={placeholder} search={search} onSearch={setSearch} enter={none ? 'Invite' : 'Assign'}>
+          <SearchMenu placeholder={placeholder} search={search} onSearch={setSearch} enter={none ? 'Invite' : 'Assign'} escape={escape}>
             {none ? (
               <CommandGroup>
                 <p className="px-2.5 py-2 text-sm text-muted-foreground">Nobody called {search.trim()} on the team</p>

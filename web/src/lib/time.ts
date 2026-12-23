@@ -23,8 +23,9 @@ export function dayOf(at: string, timeZone?: string, now = Date.now()): string {
   if (days === 1) return 'Yesterday';
   return format(at, timeZone, days < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'long', ...(days > 300 && { year: 'numeric' }) });
 }
-/** The same inside a sentence: "yesterday", but still "Tuesday". */
-export const dayInWords = (at: string, timeZone?: string, now = Date.now()) => dayOf(at, timeZone, now).replace(/^(Today|Yesterday)$/, (day) => day.toLowerCase());
+/** Inside a sentence: "yesterday", but still "Tuesday". */
+const inWords = (text: string) => text.replace(/^(Today|Yesterday)\b/, (day) => day.toLowerCase());
+export const dayInWords = (at: string, timeZone?: string, now = Date.now()) => inWords(dayOf(at, timeZone, now));
 /** How old something is, as "18 min ago", "Yesterday" or "3 days ago". */
 export function ago(at: string, timeZone?: string, now = Date.now()): string {
   const days = daysAgo(at, timeZone, now);
@@ -38,3 +39,4 @@ export function moment(at: string, timeZone?: string, now = Date.now()): string 
   const day = dayOf(at, timeZone, now);
   return `${day}${/\d/.test(day) ? ',' : ''} ${format(at, timeZone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`;
 }
+export const momentInWords = (at: string, timeZone?: string, now = Date.now()) => inWords(moment(at, timeZone, now));

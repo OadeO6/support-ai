@@ -104,7 +104,7 @@ export function presenter(app: App, project: Project) {
       details: issue.details.map((d) => ({ label: d.label, value: d.value, team: d.team, at: d.at, by: d.by === null ? null : who(d.by), confirmedBy: d.confirmedBy === null ? null : who(d.confirmedBy), source: source(d) })),
       attachments: files.map(({ id, name, mime, at, summary, summaryBy }) => ({ id, name, mime, at, summary, summaryBy: summaryBy === null ? null : who(summaryBy) })),
       approvedBy: issue.approvedBy === null ? null : who(issue.approvedBy), duplicateOf: issue.duplicateOf === null ? null : link(issue.duplicateOf) ?? null,
-      related: related(issue), from: issue.interfaceId === null ? null : { interface: chat?.name ?? 'a removed interface' }, activity: activity(board.log(issue.number), who, who(issue.submitter.id, issue.submitter.name)),
+      related: related(issue), from: issue.interfaceId === null ? null : { interface: chat?.name ?? 'a removed interface' }, activity: activity(board.log(issue.number), who, who(issue.submitter.id, issue.submitter.name), issue.status === 'resolved' || issue.status === 'closed'),
     };
   };
 

@@ -6,7 +6,7 @@ import { useNameOf, useProject } from '@/features/project';
 import { useNow } from '@/hooks/use-now';
 import { usePhone } from '@/hooks/use-phone';
 import type { FullIssue } from '@/lib/api';
-import { moment } from '@/lib/time';
+import { momentInWords } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { firstName, numberText } from '@/lib/words';
 import { Chips, MoreFacts, SideFacts } from './about';
@@ -36,7 +36,7 @@ function Ending({ issue, linkTo }: { issue: FullIssue; linkTo: (issue: number) =
         <p className="text-sm font-medium break-words">
           {issue.status === 'resolved' ? issue.resolution ?? 'Resolved' : issue.duplicateOf ? <>A duplicate of <Link to={linkTo(issue.duplicateOf.number)} className="underline underline-offset-2">{numberText(issue.duplicateOf.number)}</Link></> : issue.closeReason && ENDED[issue.closeReason]}
         </p>
-        {entry && <p className="text-meta text-faint">{issue.status === 'resolved' ? 'Resolved' : 'Closed'}{who && ` by ${firstName({ name: nameOf(who) })}`}, {moment(entry.at, timeZone, now).replace(/^(Today|Yesterday)/, (d) => d.toLowerCase())}</p>}
+        {entry && <p className="text-meta text-faint">{issue.status === 'resolved' ? 'Resolved' : 'Closed'}{who && ` by ${firstName({ name: nameOf(who) })}`}, {momentInWords(entry.at, timeZone, now)}</p>}
       </div>
     </div>
   );
@@ -57,7 +57,7 @@ export function IssueView({ issue, narrow, linkTo }: { issue: FullIssue; narrow:
         <Ending issue={issue} linkTo={linkTo} />
         <p className="flex min-w-0 items-center gap-2 text-meta text-faint">
           <FaceOf who={issue.reporter} size={phone ? 'large' : 'normal'} />
-          <span className="flex min-w-0 gap-2 max-md:flex-col max-md:gap-0"><span className="truncate font-medium text-foreground">{nameOf(issue.reporter)}</span><span className="truncate">{issue.from ? `${phone ? '' : 'in '}${issue.from.interface}, ` : ''}{moment(issue.createdAt, timeZone, now)}</span></span>
+          <span className="flex min-w-0 gap-2 max-md:flex-col max-md:gap-0"><span className="truncate font-medium text-foreground">{nameOf(issue.reporter)}</span><span className="truncate">{issue.from ? `${phone ? '' : 'in '}${issue.from.interface}, ` : ''}{momentInWords(issue.createdAt, timeZone, now)}</span></span>
         </p>
         <Description issue={issue} />
       </section>

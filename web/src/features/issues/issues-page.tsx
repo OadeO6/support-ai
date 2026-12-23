@@ -22,6 +22,13 @@ const VIEWS: Record<View, { words: string; empty: string }> = {
 };
 const MORE = 20;
 
+/** Takes the focus when it opens, so the keyboard goes on inside it, and gives it back when it closes. */
+const beside = (panel: HTMLElement | null) => {
+  const opener = document.activeElement;
+  panel?.focus({ preventScroll: true });
+  return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true }); };
+};
+
 export function IssuesPage() {
   const { id, me, connected } = useProject();
   const phone = usePhone();
@@ -76,7 +83,7 @@ export function IssuesPage() {
       <FilterBar view={view} />
       {content()}
       {view.open && !phone && (
-        <aside aria-label="Issue" className="absolute inset-y-0 right-0 z-30 w-[616px] max-w-full overflow-hidden rounded-xl border border-input bg-background shadow-menu duration-150 animate-in fade-in-0 slide-in-from-right-4">
+        <aside ref={beside} tabIndex={-1} aria-label="Issue" className="absolute inset-y-0 right-0 z-30 w-[616px] max-w-full overflow-hidden rounded-xl border border-input bg-background shadow-menu outline-none duration-150 animate-in fade-in-0 slide-in-from-right-4">
           <IssueFrame key={view.open} number={view.open} beside linkTo={linkTo} onClose={close} />
         </aside>
       )}

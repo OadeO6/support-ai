@@ -44,10 +44,13 @@ async function open(test: TestContext, path = '', { who = 'bola', phone = false 
   const page = await signIn(who);
   return { ...made, page, signIn, base, board: made.app.board(made.project) };
 }
-const card = (page: Page, title: string) => page.locator('article', { hasText: title });
+/** Not the copy that is there for a moment while a card settles, which only the eye should see. */
+const card = (page: Page, title: string) => page.locator('article:not([aria-hidden])', { hasText: title });
 const drag = async (page: Page, title: string, column: string) => {
+  // Waits until the card lies still.
+  await card(page, title).hover({ position: { x: 60, y: 12 } });
   const from = (await card(page, title).boundingBox())!; const to = (await page.getByRole('region', { name: column, exact: true }).boundingBox())!;
-  await page.mouse.move(from.x + 60, from.y + 12); await page.mouse.down(); await page.mouse.move(from.x + 90, from.y + 40, { steps: 4 });
+  await page.mouse.down(); await page.mouse.move(from.x + 90, from.y + 40, { steps: 4 });
   await page.mouse.move(to.x + to.width / 2, to.y + 220, { steps: 12 }); await page.waitForTimeout(80); await page.mouse.up();
 };
 const until = async (test: () => boolean, what: string) => { for (let i = 0; i < 100; i++) { if (test()) return; await new Promise((r) => setTimeout(r, 30)); } assert.fail(what); };
@@ -56,13 +59,20 @@ describe('the pages', { skip, concurrency: 3 }, () => {
   test('dragging a card asks what it has to know: who takes it, or what fixed it, and can be undone', async (test) => {
     const t = await open(test);
     const number = t.board.list({ text: 'Refund for a place' })[0]!.number;
+    const inProgress = t.page.getByRole('region', { name: 'In progress' }).getByRole('link', { name: /^Refund for a place/ });
+    await drag(t.page, 'Refund for a place', 'In progress');
+    await inProgress.waitFor();
+    await t.page.getByPlaceholder(/^Assign #/).waitFor();
+    await t.page.keyboard.press('Escape');
+    await t.page.getByRole('region', { name: 'New', exact: true }).getByText('Refund for a place').waitFor();
+    assert.equal(t.board.get(number)!.status, 'new', 'Escape puts it back');
     await drag(t.page, 'Refund for a place', 'In progress');
     await t.page.getByPlaceholder(/^Assign #/).fill('fem');
     assert.equal(t.board.get(number)!.assignee, null, 'nothing changes before someone is chosen');
     await t.page.keyboard.press('Enter');
     await until(() => t.board.get(number)!.assignee === t.team.Femi, 'it was not assigned');
     await t.page.getByText('#012 assigned to Femi').waitFor();
-    await t.page.getByRole('region', { name: 'In progress' }).getByText('Refund for a place').waitFor();
+    await inProgress.waitFor();
     await t.page.getByPlaceholder(/^Assign #/).waitFor({ state: 'detached' });
     await drag(t.page, 'Refund for a place', 'Resolved');
     await t.page.getByText(/Still waiting for approval, from Musa Bello\. Resolving ends this\./).waitFor();
@@ -145,12 +155,37 @@ describe('the pages', { skip, concurrency: 3 }, () => {
     await page.getByRole('button', { name: 'Reopen' }).waitFor();
   });
 
+  test('with the keyboard only: one stop for each thing, and closing a box gives the place back', async (test) => {
+    const { page } = await open(test);
+    const at = () => page.evaluate('(document.activeElement.getAttribute("aria-label") ?? document.activeElement.textContent).trim()') as Promise<string>;
+    await card(page, 'Stuck at the gate').getByRole('link').focus();
+    await page.keyboard.press('Tab');
+    assert.match(await at(), /^Assign #015/);
+    await page.keyboard.press('Tab');
+    assert.equal(await at(), 'Paid for two people under one name', 'a card is not a stop of its own');
+    await page.keyboard.press('Enter');
+    await page.getByRole('complementary', { name: 'Issue' }).getByRole('heading', { level: 1 }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('complementary', { name: 'Issue' }).waitFor({ state: 'detached' });
+    assert.equal(await at(), 'Paid for two people under one name');
+    await page.goto(page.url().replace(/\/p\/pr1.*/, '/p/pr1/issues/8'));
+    for (const [button, box] of [['Resolve', 'dialog'], ['Change the title', 'textbox']] as const) {
+      await page.getByRole('button', { name: button, exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole(box).first().waitFor();
+      await page.keyboard.press('Escape');
+      await page.getByRole(box === 'textbox' ? 'button' : box, { name: button, exact: box === 'textbox' }).first().waitFor({ state: box === 'textbox' ? 'visible' : 'detached' });
+      await page.waitForTimeout(100);
+      assert.equal(await at(), button);
+    }
+  });
+
   test('Enter in the search opens the first issue, whichever list arrives first', async (test) => {
     const { page } = await open(test);
     await card(page, 'Stuck at the gate').waitFor();
     await page.keyboard.press('Control+k');
     await page.keyboard.type('kola', { delay: 30 });
-    await page.getByRole('option', { name: /Kola Adu/ }).waitFor();
+    await page.getByRole('option', { name: /^Kola Adu/ }).waitFor();
     await page.getByRole('option', { name: /Paid on Friday/, selected: true }).waitFor();
     await page.keyboard.press('Enter');
     await page.getByRole('heading', { level: 1, name: /^Paid on Friday/ }).waitFor();

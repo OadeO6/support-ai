@@ -82,7 +82,13 @@ export function issueRoutes(app: App) {
       const words = (c.req.query('text') ?? '').trim().slice(0, 200);
       const found = words ? findIssues(board, app.knowledge(project), words, 8) : [];
       const has = (value: string) => value.toLowerCase().includes(words.toLowerCase());
-      return c.json(found.map((i) => { const detail = i.details.find((d) => has(d.value)); return { ...show.link(i.number)!, found: has(i.title) || !detail ? null : `${detail.label}: ${detail.value}` }; }));
+      /** Why it was found, when the title doesn't show that. */
+      const why = (i: Issue) => {
+        const detail = i.details.find((d) => has(d.value));
+        const reporter = show.who(i.submitter.id, i.submitter.name).name;
+        return has(i.title) ? null : detail ? `${detail.label}: ${detail.value}` : has(reporter) ? `Reported by ${reporter}` : null;
+      };
+      return c.json(found.map((i) => ({ ...show.link(i.number)!, found: why(i) })));
     })
 
     .post('/issues', body(NEW), (c) => {

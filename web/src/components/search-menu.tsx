@@ -8,7 +8,7 @@ export const contains = (value: string, search: string) => {
   return !words.every((word) => text.includes(word)) ? 0 : words.every((word) => text.includes(` ${word}`)) ? 1 : 0.5;
 };
 
-type Props = ComponentProps<typeof Command> & { placeholder: string; search: string; onSearch: (text: string) => void; /** What Enter does here, shown at the bottom on a computer. */ enter?: string; escape?: string; /** For results that come from the server: the one Enter takes, until someone moves away from it. */ first?: string | undefined; children: ReactNode };
+type Props = ComponentProps<typeof Command> & { placeholder: string; search: string; onSearch: (text: string) => void; /** What Enter does here, shown at the bottom on a computer. */ enter?: string; escape?: string | undefined; /** For results that come from the server: the one Enter takes, until someone moves away from it. */ first?: string | undefined; children: ReactNode };
 
 /** The one searchable list, used for people, labels, filters, issues and names of details. */
 export function SearchMenu({ placeholder, search, onSearch, enter, escape = 'Close', first, children, ...props }: Props) {
