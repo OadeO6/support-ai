@@ -5,6 +5,7 @@ An instruction set is everything a project's creator gives the bot so that it be
 | File | Covers |
 |---|---|
 | [writing-rules.md](writing-rules.md) | How to write a rule the bot will follow |
+| [writing-with-the-bot.md](writing-with-the-bot.md) | How the bot helps the admin write them |
 | [how-it-is-applied.md](how-it-is-applied.md) | What the bot sees, which instruction wins, and how we know it was followed |
 
 **Agreed:** the bot is guided by a full instruction set and not only by a brief. This standard is **proposed**, from [research](../../research/instruction-sets.md), and is tried first on [our camp](../../first-version/camp/README.md).

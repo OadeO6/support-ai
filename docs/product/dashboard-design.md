@@ -73,9 +73,9 @@ Board and Issue matter most. Do them well before the others. Also show the board
 ## Rules the design must respect
 
 - The bot never assigns, resolves, closes or approves. Those are actions a team member takes.
-- "Needs approval" is a tag, not a status or a column. Nobody can approve for someone else.
+- "Needs approval" is a tag, not a status or a column. **Any team member can clear it or mark it approved**, and the log says who did. It never blocks anything by itself.
 - Closing needs a reason: duplicate, withdrawn, not an issue, or no reply.
-- An issue with an assignee is In progress, and without one is New. **Suggested, not yet agreed:** dragging a card to In progress asks who is taking it.
+- An issue with an assignee is In progress, and without one is New. Moving a card to In progress asks who is taking it. Anyone on the team can assign, because "lead" is a job in the instructions, not an access level.
 - An issue can wait on several things at once, each with who and since when.
 - Unassigned and urgent issues stand out. Each member's workload is visible.
 - The bot's own memory of an issue isn't shown. The team sees the log and notes.
@@ -91,3 +91,15 @@ Board and Issue matter most. Do them well before the others. Also show the board
 - Use real components, auto layout, and variables for colours, spacing and text, so it can be built from.
 - Readable contrast, and touch targets of at least 44. Never show a status by colour alone.
 - Made-up people and details only, such as Ada Obi, Bola Ade, Tunde, Chidi Eze and Musa Bello.
+
+## Second round, 2026-12-23
+
+The first drawings are done. The owner's answers, and what to change:
+
+1. **"Needs approval":** any team member can clear it or mark it approved. The first brief was wrong about this.
+2. **Owner and admin are the same person** for now. The app is self-hosted, so there is no "app's owner" role. Show AI accounts and Chat connections as ordinary admin pages, still outside projects because every project uses them.
+3. **Joining:** the admin sends an invitation link. Anyone on the team can assign, and moving a card to In progress asks who takes it, as drawn.
+4. **Issue types** are in Settings, as drawn. A chat's purpose and rules are edited in Instructions, and only shown in Groups and chats. Whether the bot tells someone that their issue was closed is up to the project's instructions, so it isn't part of the design.
+5. **New: writing instructions with the bot.** See [writing with the bot](instructions/writing-with-the-bot.md). On the Instructions page, a clear way to start it, for the whole project, one chat or one rule. Draw, for phone and computer:
+   - **The conversation:** the bot asks, with a suggested answer that can be accepted in one tap or answered in the admin's own words. It must feel like talking to a sharp colleague, not filling in a form: no numbered steps, no progress bar, no fixed set of questions.
+   - **The draft:** what is new, what changes and from what, what was assumed, and Accept, Edit or Throw away. It can be left and picked up later, so also show how an unfinished draft appears on the Instructions page.

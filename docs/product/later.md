@@ -10,6 +10,7 @@ Not in the MVP, but the design should leave room for these.
 | **Ticket platform tools** | Search the platform's database through our API, the way developers do now |
 | **Carrying out fixes** | The bot performs some actions itself, with approval where needed |
 | **More chat apps** | Another adapter for each |
+| **Many separate customers** | One installation serving organisations that don't know each other. For now it is self-hosted by one owner. This needs restructuring: accounts, data, logins and costs kept apart |
 | **More projects** | Other teams, events or kinds of support |
 
 How these plug in is covered in [extending](../architecture/extending.md).
