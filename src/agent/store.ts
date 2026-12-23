@@ -27,11 +27,14 @@ export type Session = { summary: string; transcript: AiMessage[]; handled: strin
 /** The admin's words an action rested on, as they were then. */
 export type Resting = { id: string; path: string; text: string };
 
+/** What a step made, for showing it later without reading it out of the answer: items it learned, or the issue it opened. */
+export type Made = { learned?: string[]; issue?: number };
+
 /** What the AI saw, did and thought in one run. When it is asked why, it answers from this. */
 export type Run = {
   /** `interfaceId` is 'look-back' when it was looking back instead of taking part in a chat. */
   id: number; project: string; interfaceId: string; startedAt: string; endedAt: string; model: string | null;
-  saw: string; steps: { tool: string; args: unknown; result: string; refused: boolean; words?: Resting[] }[]; note: string; error: string | null;
+  saw: string; steps: { tool: string; args: unknown; result: string; refused: boolean; words?: Resting[]; made?: Made }[]; note: string; error: string | null;
   tokensIn: number; tokensOut: number; cost: number;
 };
 

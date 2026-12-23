@@ -11,7 +11,7 @@ import { Refused, type Change } from '../shared/change.ts';
 import { alike, sameName, slugOf } from '../shared/names.ts';
 import { afterQuietHours, duration, localTime, shortTime, validTimeZone, type Clock } from '../shared/time.ts';
 import { SETTLED, type WakeUps } from '../wakeups/index.ts';
-import type { Run } from './store.ts';
+import type { Made, Run } from './store.ts';
 import { issueLine, issueView, itemLine, messageLine, pdfText, plain, playbookText, restingLine, runText, type Looks } from './view.ts';
 
 export type Links = { add(messageId: string, issue: number): void; of(messageId: string): number[] };
@@ -52,7 +52,7 @@ export type RunContext = {
 const MAX_MESSAGES = 5;
 /** Which kind of wait a message asks about, so the board can count how often someone was asked. */
 const ASKS: Record<string, 'detail' | 'approval'> = { ask_details: 'detail', remind_details: 'detail', ask_approval: 'approval' };
-const text = (value: string): AgentToolResult => ({ content: [{ type: 'text', text: value }], details: undefined });
+const text = (value: string, made?: Made): AgentToolResult => ({ content: [{ type: 'text', text: value }], details: made });
 
 const because = str({ description: 'What you are acting on: a paragraph "§3", a rule "R4", a playbook step or memory item "k7", or several with commas. Use "request" when a team member asked for exactly this, or "judgement" when nothing covers it.' });
 const source = str({ description: 'What this rests on: the message ID, such as "m870". For a reaction, the message and the person: "m870/p2". When only a wake-up led to it, its ID, such as "w5".' });
@@ -420,7 +420,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       linkSource(args.source, issue.number, change);
       const problems = alsoTry([...describing(issue.number, args.files, change), ...(args.memory?.length ? [() => remember(issue.number, { add: args.memory! }, change)] : [])]);
       used(args.because, issue.number);
-      return withPlaybook(issue.labels, issue.number, [problems, newWords(args, before)].filter(Boolean).join('\n'));
+      return text(withPlaybook(issue.labels, issue.number, [problems, newWords(args, before)].filter(Boolean).join('\n')), { issue: issue.number });
     }),
     tool('update_issue', 'Change an issue on the board. Give only what changes. Assigning, resolving, closing, confirming a detail, and clearing or approving an approval need a team member\'s message or reaction as the source.', obj({
       issue: issueNumber, source, because,
@@ -590,7 +590,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       // What people wrote beats what was learned, so the same thing would happen again.
       const written = changesWork && !run.lookingBack ? behind(args.source) : [];
       if (written.length > 0) done.push(`What you did there rested on what the admin wrote: ${written.join(' and ')}. If those words still ask for it, what you just learned changes nothing: ${drafting ? 'say which words they are, and work out a change to them' : 'use tell_admin'}`);
-      return `${done.join('. ')}.`;
+      return text(`${done.join('. ')}.`, { learned: added.map((i) => i.id) });
     }),
     tool('confirm_learning', 'Record the answer about something that is waiting for a yes. The source must be the message of someone who may agree to it.', obj({
       id: str({ description: 'The waiting item, such as "k12"' }), source, yes: bool({ description: 'True only if they clearly said it is for every case' }),

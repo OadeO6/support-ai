@@ -1,11 +1,11 @@
 // The issue board over HTTP. The board itself checks every change, so nothing is decided here.
 import { arr, bool, int, nullable, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import { Hono } from 'hono';
-import { streamSSE } from 'hono/streaming';
 import type { App } from '../app.ts';
 import type { Issue, IssuePatch } from '../board/index.ts';
 import { findIssues, similarIssues } from '../board/find.ts';
 import { sameName } from '../shared/names.ts';
+import { received, sendFile } from './files.ts';
 import { choices, keyOf, matcher, readFilters } from './filters.ts';
 import { body, changeBy, numberIn, Problem, type InProject } from './http.ts';
 import { LINKED_BY_TEAM, presenter } from './present.ts';
@@ -27,9 +27,6 @@ const NEW = obj({
   /** A person or contact by ID, or just a name. Without it, whoever is signed in. */
   reporter: opt(obj({ id: nullable(str()), name: text(100) })),
 });
-const MAX_FILE = 20 * 1024 * 1024;
-/** What a browser can show without running anything in it. Everything else is downloaded. */
-const SHOWN = /^(image\/(png|jpeg|gif|webp)|application\/pdf|audio\/[\w.+-]+)$/;
 const isOpen = (issue: Issue) => issue.status === 'new' || issue.status === 'in_progress';
 const WEEK = 7 * 86_400_000;
 
@@ -151,11 +148,9 @@ export function issueRoutes(app: App) {
       const { board, change, project } = at(c);
       const number = numberIn(c, 'number');
       if (!board.get(number)) throw new Problem(404, `There is no issue #${number} in this project.`);
-      if (Number(c.req.header('content-length') ?? 0) > MAX_FILE + 10_000) throw new Problem(413, 'That file is too large. The most is 20 MB.');
-      const { file } = await c.req.parseBody();
-      if (!(file instanceof File) || file.size === 0) throw new Problem(400, 'Choose a file first.');
-      if (file.size > MAX_FILE) throw new Problem(413, 'That file is too large. The most is 20 MB.');
-      const saved = await app.interfaces.saveFile(project, { name: file.name.slice(-120), mime: file.type || 'application/octet-stream', data: new Uint8Array(await file.arrayBuffer()) });
+      const { files: [file] } = await received(c);
+      if (!file) throw new Problem(400, 'Choose a file first.');
+      const saved = await app.interfaces.saveFile(project, file);
       board.addFile(number, saved, change);
       return c.json({ id: saved.id });
     })
@@ -163,14 +158,7 @@ export function issueRoutes(app: App) {
       const { board, project } = at(c);
       // Only through its issue, so a file from a chat that isn't on the board stays there.
       const known = board.files(numberIn(c, 'number')).find((f) => f.id === c.req.param('file'));
-      const found = known && await app.interfaces.readFile(project, known.id);
-      if (!found) throw new Problem(404, 'There is no such file.');
-      const { name, mime } = found.file;
-      const shown = SHOWN.test(mime);
-      return c.body(new Uint8Array(found.data), 200, {
-        'content-type': shown ? mime : 'application/octet-stream', 'cache-control': 'private, max-age=3600',
-        'content-disposition': `${shown ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
-      });
+      return sendFile(c, known && await app.interfaces.readFile(project, known.id));
     })
     .post('/issues/:number/related', body(obj({ number: int(), linked: bool() })), (c) => {
       const { board, change, project } = at(c);
@@ -186,23 +174,5 @@ export function issueRoutes(app: App) {
       else for (const [from, to] of sides) { const close = refs(from, to); if (close.length) knowledge.remember(`issue:${from}`, { close }, change); }
       board.record(number, { action: 'link', after: { number: other, linked } }, change);
       return c.json({ ok: true });
-    })
-
-    /** Says which issue changed, so open pages ask for it again. It carries no content of its own. */
-    .get('/changes', (c) => streamSSE(c, async (stream) => {
-      const { board } = at(c);
-      const waiting: number[] = [];
-      let wake = () => {};
-      const stop = board.on(({ issue }) => { waiting.push(issue.number); wake(); });
-      let gone = false;
-      const end = () => { gone = true; stop(); wake(); };
-      stream.onAbort(end);
-      app.closing.addEventListener('abort', end, { once: true });
-      await stream.writeSSE({ event: 'hello', data: '' });
-      while (!gone) {
-        const changed = [...new Set(waiting.splice(0))];
-        if (changed.length) { await stream.writeSSE({ event: 'issues', data: JSON.stringify(changed) }); continue; }
-        await new Promise<void>((done) => { const timer = setTimeout(() => { void stream.writeSSE({ event: 'still', data: '' }); done(); }, 25_000); wake = () => { clearTimeout(timer); done(); }; });
-      }
-    }));
+    });
 }

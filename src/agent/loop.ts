@@ -16,7 +16,7 @@ export type Thought = {
 export async function think(input: {
   accounts: Accounts; candidates: Model<Api>[]; sessionId: string; system: string; history: AiMessage[]; prompt: UserMessage;
   tools: AgentTool<any>[]; thinking: 'off' | 'minimal' | 'low' | 'medium' | 'high'; maxSteps: number;
-  onModel?: (model: Model<Api>) => void; stopped: () => boolean;
+  onModel?: (model: Model<Api>) => void; /** Called as each step begins. */ onStep?: (step: { tool: string; args: unknown }) => void; stopped: () => boolean;
 }): Promise<Thought> {
   const { accounts, candidates } = input;
   const thought: Thought = { finished: false, added: [], note: '', model: null, steps: [], error: null, tokensIn: 0, tokensOut: 0, cost: 0 };
@@ -30,10 +30,11 @@ export async function think(input: {
     finishTurn: async () => (++steps >= input.maxSteps ? { action: 'end' } : undefined),
   });
   agent.subscribe((event) => {
+    if (event.type === 'tool_execution_start') input.onStep?.({ tool: event.toolName, args: event.args });
     if (event.type === 'tool_execution_end') {
       const call = agent.state.messages.flatMap((m) => (m.role === 'assistant' ? m.content : [])).find((c) => c.type === 'toolCall' && c.id === event.toolCallId);
       const result = (event.result?.content ?? []).map((c: { type: string; text?: string }) => (c.type === 'text' ? c.text : '[image]')).join('\n');
-      thought.steps.push({ tool: event.toolName, args: call?.type === 'toolCall' ? call.arguments : {}, result: result.slice(0, 2000), refused: event.isError });
+      thought.steps.push({ tool: event.toolName, args: call?.type === 'toolCall' ? call.arguments : {}, result: result.slice(0, 2000), refused: event.isError, ...(event.result?.details && { made: event.result.details }) });
     }
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       const { usage } = event.message;

@@ -10,9 +10,12 @@ import type { App } from '../app.ts';
 import { Refused } from '../shared/change.ts';
 import { entryRoutes, session } from './entry.ts';
 import { body, Problem, sameSite, type InProject } from './http.ts';
+import { assistantRoutes } from './assistant.ts';
+import { changeRoutes } from './changes.ts';
 import { issueRoutes } from './issues.ts';
 
 export type { Activity } from './activity.ts';
+export type { Changed, DraftShown, Noted, Said } from './assistant.ts';
 export type { Choice } from './filters.ts';
 export type { Card, DetailShown, FileShown, FullIssue, IssueLink, Related, WaitShown, Who } from './present.ts';
 
@@ -35,7 +38,7 @@ function api(app: App) {
     .get('/', (c) => {
       const { id, name, botName, state } = c.var.project;
       const { me } = c.var;
-      return c.json({ id, name, botName, state, me: { id: me.id, name: me.name, admin: me.admin === true }, timeZone: app.knowledge(id).setting('time_zone') ?? null, draft: me.admin === true && Object.keys(app.knowledge(id).draft()?.docs ?? {}).length > 0 });
+      return c.json({ id, name, botName, state, me: { id: me.id, name: me.name, admin: me.admin === true }, timeZone: app.knowledge(id).setting('time_zone') ?? null, /** How many changes the draft holds, for the admin. */ draft: me.admin === true ? app.knowledge(id).draftChanges().length : 0 });
     })
     /** Makes a link for someone new on the team, or for someone known who has no account or forgot their password. */
     .post('/invite', body(obj({ name: opt(str({ maxLength: 100 })), person: opt(str()) })), (c) => {
@@ -47,7 +50,9 @@ function api(app: App) {
       const invited = known ?? people.add({ name: name ?? '', team: true });
       return c.json({ person: { id: invited.id, name: invited.name }, path: `/join/${app.users.invite(invited.id)}` });
     })
-    .route('/', issueRoutes(app));
+    .route('/', issueRoutes(app))
+    .route('/', assistantRoutes(app))
+    .route('/', changeRoutes(app));
   return new Hono().route('/', entryRoutes(app, sessions)).route('/projects/:project', project);
 }
 /** What the pages know about the API. They import only this type. */
@@ -56,7 +61,7 @@ export type Api = ReturnType<typeof api>;
 export function createDashboard(app: App, pages = PAGES) {
   const server = new Hono();
   // Around the rule for pages below, because a file someone sent is held to a stricter one: it may show itself and do nothing else.
-  server.use('/api/projects/:project/issues/:number/files/:file', async (c, next) => { await next(); c.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox"); });
+  for (const files of ['issues/:number/files/:file', 'assistant/files/:file']) server.use(`/api/projects/:project/${files}`, async (c, next) => { await next(); c.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox"); });
   server.use(secureHeaders({
     // Styles are set on elements by the menus to place them, which needs 'unsafe-inline'. Scripts never are.
     contentSecurityPolicy: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'blob:', 'data:'], objectSrc: ["'none'"], baseUri: ["'none'"], formAction: ["'self'"], frameAncestors: ["'none'"] },

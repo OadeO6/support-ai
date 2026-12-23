@@ -18,7 +18,9 @@ import { droppedLine, issueLine, itemLine, messageLine, pdfText, plain, playbook
 
 /** Something other than a new message that the bot should look at. */
 type Trigger = { source: string; line: string; issues: number[]; messages: string[]; wakeUp?: WakeUp };
-type ChatState = { triggers: Trigger[]; timer?: NodeJS.Timeout; firstAt?: number; running: boolean; again: boolean; failures: number };
+type ChatState = { triggers: Trigger[]; timer?: NodeJS.Timeout; firstAt?: number; running: boolean; again: boolean; failures: number; /** What it is doing right now, while it runs. */ step?: { tool: string; args: unknown } | undefined };
+/** For whoever is looking at a chat. It is stuck when no AI account can answer. Then it tries again by itself. */
+export type Work = { state: 'idle' | 'thinking' | 'stuck'; step: { tool: string; args: unknown } | null };
 
 export type EngineOptions = {
   /** How long a chat must be still before the bot looks, so a burst of messages is read together. */
@@ -72,6 +74,9 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   let stopped = false;
   let lookingBack = false;
 
+  const workers = new Set<(chat: Interface) => void>();
+  const tellWork = (chat: Interface) => { for (const listener of workers) listener(chat); };
+
   const watched = new Set<string>();
   /** Hears what happens on a project's board. */
   const watch = (project: string) => {
@@ -96,6 +101,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     s.firstAt ??= now;
     clearTimeout(s.timer);
     s.timer = setTimeout(() => { void start(chat); }, Math.max(0, Math.min(wait, s.firstAt + Math.max(maxWaitMs, wait) - now)));
+    tellWork(chat);
   };
 
   const start = async (chat: Interface): Promise<void> => {
@@ -106,7 +112,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const work = (async () => {
       let ok = false;
       try { ok = await run(chat, s); } catch (error) { console.error('run failed', error); }
-      s.running = false;
+      s.running = false; s.step = undefined;
       if (stopped) return;
       if (ok) {
         s.failures = 0;
@@ -115,6 +121,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
         // Nothing is lost: unhandled messages stay unhandled, and triggers stay in the list.
         s.timer = setTimeout(() => { void start(chat); }, retryMs[Math.min(s.failures++, retryMs.length - 1)]);
       }
+      tellWork(chat);
     })();
     working.add(work);
     await work.finally(() => working.delete(work));
@@ -128,7 +135,8 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
         : event.type === 'edit' ? `[${message.id}] ${who(by)} edited ${message.id}. It now says: ${plain(message.text)}` : `[${message.id}] ${who(by)} deleted ${message.id}`;
       state(event.interface).triggers.push({ source: message.id, line, issues: store.links(event.interface.project).of(message.id), messages: [message.id] });
     }
-    schedule(event.interface);
+    // On their own lines the admin writes one message at a time and watches for the answer.
+    schedule(event.interface, event.interface.builtIn ? Math.min(settleMs, 1_000) : settleMs);
   };
 
   const onBoard = (project: string) => (event: BoardEvent) => {
@@ -368,7 +376,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     ], timestamp: Date.now() };
     const thought = await think({
       accounts, candidates, thinking, maxSteps, sessionId: `${id}-${chat.id}`, history: withSummary(session), prompt, tools: buildTools(context),
-      system: systemPrompt({ project, chat, chats: interfaces.list(id).map((c) => ({ ...c, silent: !interfaces.live(c) })), people, knowledge, words, skills }), onModel: (m) => { model = m; }, stopped: () => stopped,
+      system: systemPrompt({ project, chat, chats: interfaces.list(id).map((c) => ({ ...c, silent: !interfaces.live(c) })), people, knowledge, words, skills }), onModel: (m) => { model = m; }, onStep: (step) => { s.step = step; tellWork(chat); }, stopped: () => stopped,
     });
     const endedAt = clock.now().toISOString();
     if (thought.finished || candidates.length > 0) store.addRun({ project: id, interfaceId: chat.id, startedAt, endedAt, saw: saw.now + saw.news, ...record(thought, words) });
@@ -581,6 +589,14 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     busy: () => lookingBack || [...chats.values()].some((s) => s.running || s.timer !== undefined),
     /** True only while the AI is working on this chat, not while waiting to try again. */
     thinking: (chat: Interface) => state(chat).running,
+    work(chat: Interface): Work {
+      const s = state(chat);
+      return { state: s.running || (s.timer !== undefined && s.failures === 0) ? 'thinking' : s.failures > 0 ? 'stuck' : 'idle', step: s.step ?? null };
+    },
+    /** Called whenever that changes. Returns how to stop listening. */
+    onWork: (listener: (chat: Interface) => void) => { workers.add(listener); return () => { workers.delete(listener); }; },
+    /** Which items a message told people about, or asks a yes for. */
+    learnedIn: store.learned.in,
     runs: store.runs,
   };
 }
