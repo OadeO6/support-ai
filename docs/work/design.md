@@ -15,8 +15,8 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 ## Next
 
 1. The owner looks at the Assistant and the set-up pages
-2. Compare what is built: the points on Issues are done, next the Assistant and set-up pages as they come
-3. When the Assistant is built: "See the conversation" and "Why?" on an issue
+2. Compare what is built. Issues are done. The Assistant page is compared, twelve points are sent
+3. Then Interfaces and Instructions, Settings, People and Learned, as they come
 
 ## Open questions
 
@@ -25,6 +25,10 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 
 ## Answered
 
+- **The panel beside a page** opens from "Ask about this" and from a small button on the Assistant row in the menu. It is the same conversation as on the page. A phone has no panel.
+- **A choice** such as "Work out a change" is a message of yours, and is said once.
+- **After a decision** a quiet line stays where the draft stood. What was said before never changes (52:4938).
+- **When you and the draft changed the same words**, yours stays.
 - **What is said in a chat stays there.** Search, messages and files are found only in their own chat, or by the admin. The team group can't look up old messages of the support group for now. Issues are found everywhere. The gap is closed in the build, and my test confirms it.
 - **The admin can ask what was said in another chat**, also without the words ("What did I ask you on WhatsApp this morning?"). Drawn in 52:4938.
 - **The owner, 2026-12-23:** web, terminal and their WhatsApp chat are conversations of their own. Memory and most of what the assistant knows is shared, so it knows what was said in the others. Drawn in 37:1613, 39:1969, 52:4938 and the sitemap.
@@ -75,11 +79,13 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 | Left a finding half done ("Show 3 issues") and called the round finished | Tick off every finding by its number before saying a round is done |
 | Told the other session to follow a drawing that had less than what was built, so a useful part was lost | Before asking for a change, check what the built page has that the drawing lacks |
 | Called old pictures new because of their date | Compare a picture's time with the commit it should show |
+| Agreed on a panel "beside any page", but drew no way to open it | For each part, draw how you get there and how you leave |
 | Several words for one thing (assign, give) | One word, the one in the documents |
 | Changed a layer by its name when two layers had that name. Twice | Find it inside its own frame, count the matches first, and look at every screen it could touch |
 
 ## Done
 
+- 2026-12-23: the built Assistant page compared, also by using it. Added: what stays after a decision, and how the panel opens
 - 2026-12-23: drawings follow the owner's decision about separate conversations
 - 2026-12-23: the Assistant and set-up drawings are finished. Second set of built pages compared: the first twelve points are right
 - 2026-12-23: third review worked on. Built Issues pages compared at 1440 and 390, light and dark. Empty, loading and failing states drawn for the pages after Issues (47d)
