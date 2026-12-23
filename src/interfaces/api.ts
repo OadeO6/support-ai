@@ -47,6 +47,8 @@ export type Interface = {
   id: string;
   project: string;
   adapter: string;
+  /** The app the chat is on, as people's accounts name it. */
+  platform: string;
   chat: string;
   kind: 'group' | 'direct';
   name: string;

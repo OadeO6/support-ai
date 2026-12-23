@@ -11,9 +11,11 @@ import { sameName } from '../shared/names.ts';
 import type { WakeUp, WakeUps } from '../wakeups/index.ts';
 import { lookBackOnIssue, lookBackOnDay, type LookBackParts } from './look-back.ts';
 import { think } from './loop.ts';
+import { chatWith, confirmers, ownLine, teamPlace } from './places.ts';
 import { systemPrompt } from './prompt.ts';
+import { sightOf } from './sight.ts';
 import type { Session, Store } from './store.ts';
-import { buildTools, chatWith, confirmers, issueText, ownLine, personIn, teamPlace, type RunContext } from './tools.ts';
+import { buildTools, issueText, type RunContext } from './tools.ts';
 import { droppedLine, issueLine, itemLine, messageLine, pdfText, plain, playbookText, restingOn, who, type Looks } from './view.ts';
 
 /** Something other than a new message that the bot should look at. */
@@ -249,7 +251,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       const material = subject === 'night' ? lookBackOnDay(input, store.lookBack.lastDone(id, 'night')) : lookBackOnIssue(input, Number(subject.slice(6)));
       if (material) {
         const context: RunContext = {
-          project: id, chat: material.chat, interfaces, board: input.board, knowledge: input.knowledge, people: input.people, wakeups, clock, media: parts.media,
+          project: id, chat: material.chat, interfaces, board: input.board, knowledge: input.knowledge, people: input.people, sight: sightFor(material.chat, true), wakeups, clock, media: parts.media,
           links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, words: material.words, skills: [], shown: new Map(), records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
         };
         const thought = await think({
@@ -333,6 +335,9 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       if (first && quietUntil(first, context)) await tellLater(first, context, text, []); else await sendTo(project, own, text);
     }
   };
+  const sightFor = (chat: Interface, lookingBack: boolean) => sightOf({
+    project: chat.project, chat, interfaces, knowledge: parts.knowledge(chat.project), board: parts.board(chat.project), people: projects.people(chat.project), toldIn: (item) => store.learned.messages(chat.project, item), lookingBack,
+  });
   const looks = (project: string, slug?: string): Looks => ({
     timeZone: validTimeZone(parts.knowledge(project).setting('time_zone', slug)), contact: (c) => interfaces.contact(project, c),
     issuesOf: store.links(project).of, learnedIn: (message) => store.learned.in(project, message),
@@ -386,13 +391,13 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const files = await collectFiles(id, news);
     const candidates = accounts.candidates({ images: files.images.length > 0 });
     const startedAt = clock.now().toISOString();
-    const withAdmin = personIn(chat, people)?.admin === true;
-    const skills = parts.skills.filter((s) => s.where === 'everywhere' || withAdmin);
+    const sight = sightFor(chat, false);
+    const skills = parts.skills.filter((s) => s.where === 'everywhere' || sight.withAdmin);
     const words = knowledge.words([chat.slug]);
 
     let model: Model<Api> | undefined = candidates[0];
     const context: RunContext = {
-      project: id, chat, interfaces, board, knowledge, people, wakeups, clock, media: parts.media, links, look,
+      project: id, chat, interfaces, board, knowledge, people, sight, wakeups, clock, media: parts.media, links, look,
       events: new Set(triggers.map((t) => t.source).filter((source) => !source.startsWith('m'))),
       seesImages: () => model?.input.includes('image') === true, lookingBack: false, words, skills, shown: new Map(), records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
     };
@@ -479,11 +484,11 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     ];
     const books = knowledge.playbooks();
     const types = [...new Set(shown.flatMap((n) => { const issue = board.get(n); return issue && (issue.status === 'new' || issue.status === 'in_progress') ? issue.labels.flatMap((label) => books.find((b) => sameName(b.name, label))?.name ?? []) : []; }))].slice(0, 3);
-    const proposed = knowledge.waiting();
+    const proposed = context.sight.waiting();
     const pending = wakeups.pending(chat.project, chat.id).filter((w) => !triggers.some((t) => t.wakeUp?.id === w.id));
     // A message that is being replied to may have scrolled out of the session.
     const repliedTo = [...new Set([...news.flatMap((m) => (m.replyTo ? [m.replyTo] : [])), ...triggers.flatMap((t) => t.messages)])]
-      .filter((id) => !news.some((m) => m.id === id)).map((id) => interfaces.message(chat.project, id)).filter((m) => m !== undefined);
+      .filter((id) => !news.some((m) => m.id === id)).map((id) => context.sight.message(id)).filter((m) => m !== undefined);
     const block = (tag: string, lines: string[]) => (lines.length ? `<${tag}>\n${lines.join('\n')}\n</${tag}>\n` : '');
     return {
       now: `Now: ${shortTime(clock.now(), look.timeZone)}\n`
@@ -493,7 +498,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
         + block('playbooks', books.map((b) => `${b.name}: ${plain(b.when, 200)}${types.includes(b.name) ? ' (shown below)' : ''}`))
         + block('playbooks_in_use', types.map((type) => playbookText(type, knowledge, timeZone)))
         + block('waiting_for_a_yes', proposed.map((i) => `${i.place} ${itemLine(i, timeZone)}. Not in effect.`))
-        + block('instructions_draft', personIn(chat, people)?.admin ? draftState(knowledge) : [])
+        + block('instructions_draft', context.sight.withAdmin ? draftState(knowledge) : [])
         + block('issues_in_focus', shown.map((n) => issueText(context, n)))
         + block('labels_in_use', wordsInUse(board))
         + block('other_open_issues', [...others.slice(0, 40).map((i) => issueLine(i, people)), ...(others.length > 40 ? [`…and ${others.length - 40} more. Use search.`] : [])])

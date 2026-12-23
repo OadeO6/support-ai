@@ -60,6 +60,7 @@ export function openStore(db: Db) {
     messagesOf: (project: string, issue: number) => (db.prepare('SELECT message FROM message_issues WHERE project = ? AND issue = ?').all(project, issue) as { message: string }[]).map((r) => r.message),
     learned: {
       add: (project: string, message: string, item: string) => { db.prepare('INSERT OR IGNORE INTO message_learned VALUES (?, ?, ?)').run(project, message, item); },
+      messages: (project: string, item: string) => (db.prepare('SELECT message FROM message_learned WHERE project = ? AND item = ?').all(project, item) as { message: string }[]).map((r) => r.message),
       in: (project: string, message: string) => (db.prepare('SELECT item FROM message_learned WHERE project = ? AND message = ?').all(project, message) as { item: string }[]).map((r) => r.item),
     },
     /** What waits until quiet hours are over. `items` are what it tells people about, or asks a yes for. */

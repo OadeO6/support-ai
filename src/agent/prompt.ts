@@ -2,7 +2,7 @@ import type { Interface } from '../interfaces/index.ts';
 import { isHeading, paragraphsOf, type Knowledge, type Words } from '../knowledge/index.ts';
 import type { People, Project } from '../projects/index.ts';
 import type { Skill } from '../skills/index.ts';
-import { personIn } from './tools.ts';
+import { personIn } from './places.ts';
 
 /** What is true for every project. How to behave in a particular team belongs in that project's instruction set, not here. */
 const BASE = `You take part in a team's chats as {botName}. You help the team keep track of the issues people bring, on an issue board. People decide; you notice, remember, ask and remind.

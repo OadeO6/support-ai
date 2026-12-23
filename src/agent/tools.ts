@@ -11,6 +11,8 @@ import { Refused, type Change } from '../shared/change.ts';
 import { alike, sameName, slugOf } from '../shared/names.ts';
 import { afterQuietHours, duration, localTime, shortTime, validTimeZone, type Clock } from '../shared/time.ts';
 import { SETTLED, type WakeUps } from '../wakeups/index.ts';
+import { chatWith, confirmers, mayConfirm, ownLine, personIn, teamPlace } from './places.ts';
+import type { Sight } from './sight.ts';
 import type { Made, Run } from './store.ts';
 import { issueLine, issueView, itemLine, messageLine, pdfText, plain, playbookText, restingLine, runText, type Looks } from './view.ts';
 
@@ -23,6 +25,8 @@ export type RunContext = {
   interfaces: Interfaces;
   board: Board;
   knowledge: Knowledge;
+  /** What it may see of all that. Reading goes through this, and never straight to the rest. */
+  sight: Sight;
   people: ProjectPeople;
   wakeups: WakeUps;
   clock: Clock;
@@ -68,28 +72,6 @@ const isRisky = (item: NewItem, said: boolean) => (LOOSENS.test(item.text) && !H
 /** Learning one of these changes what the bot does, so the team hears about it. */
 const TOLD: NewItem['kind'][] = ['rule', 'notice', 'ask', 'approval', 'avoid', 'handler'];
 
-/** Who may agree to risky learning: the admin, and anyone named in the settings. */
-export function mayConfirm(personId: string | undefined, people: ProjectPeople, knowledge: Knowledge): boolean {
-  const person = personId === undefined ? undefined : people.get(personId);
-  if (!person?.team) return false;
-  const named = (knowledge.setting('may_agree') ?? '').split(/,|\band\b/).map((name) => name.trim().toLowerCase());
-  return person.admin === true || named.includes(person.name.toLowerCase()) || named.includes(person.id);
-}
-export const confirmers = (people: ProjectPeople, knowledge: Knowledge) => people.list().filter((p) => mayConfirm(p.id, people, knowledge));
-const isWith = (chat: Interface, person: Person) => chat.kind === 'direct' && person.accounts?.some((a) => a.address === chat.chat) === true;
-/** An interface as people name it: by its name or its short name. */
-export const namedChat = <C extends Pick<Interface, 'name' | 'slug'>>(chats: C[], name: string | undefined): C | undefined => { const wanted = name?.trim().toLowerCase(); return chats.find((c) => c.slug === wanted || c.name.toLowerCase() === wanted); };
-/** Where the team hears what was learned, if the admin chose a place. */
-export const teamPlace = (chats: Interface[], knowledge: Knowledge) => namedChat(chats, knowledge.setting('tell_team'));
-/** Of the lines only the admin uses, the one they wrote on last. Before they have written on either, the web. */
-export const ownLine = (chats: Interface[], interfaces: Pick<Interfaces, 'history'>) => {
-  const lastWord = (chat: Interface) => interfaces.history(chat.project, chat.id, { limit: 30 }).findLast((m) => m.from)?.at ?? '';
-  return chats.filter((c) => c.builtIn).reverse().sort((a, b) => lastWord(b).localeCompare(lastWord(a)))[0];
-};
-/** A person's own registered chat, if they have one. The admin's own lines don't count, because they are seen only when they are opened. */
-export const chatWith = (person: Person, chats: Interface[]) => chats.find((c) => !c.builtIn && isWith(c, person));
-/** Who a private chat is with. */
-export const personIn = (chat: Interface, people: Pick<ProjectPeople, 'list'>) => people.list().find((p) => isWith(chat, p));
 const issueNumber = int({ minimum: 1, description: 'The issue number' });
 const memoryItems = arr(obj({
   kind: oneOf([...KINDS.issue], { description: 'conflict: things that disagree. ruling: a decision and who made it. tried: attempted and the result. person: how to treat them. ref: another issue or lesson. next: what should happen next. cause and fix: once solved.' }),
@@ -123,19 +105,10 @@ export function issueText(run: Pick<RunContext, 'board' | 'knowledge' | 'people'
 }
 
 export function buildTools(run: RunContext): AgentTool<any>[] {
-  const { project, chat, interfaces, board, knowledge, people, wakeups, clock, links, look } = run;
+  const { project, chat, interfaces, board, knowledge, sight, people, wakeups, clock, links, look } = run;
   let sentCount = 0;
-  /** The admin may see everything in their project. Elsewhere, what one chat knows stays in that chat. */
-  const withAdmin = !run.lookingBack && personIn(chat, people)?.admin === true;
-  /** Instructions are worked out only where nobody but the admin can be. */
-  const drafting = withAdmin;
+  const { withAdmin } = sight;
   const nameOf = (slug: string) => interfaces.list(project).find((c) => c.slug === slug)?.name;
-  const mayRead = (place: Place) => withAdmin || !place.startsWith('chat:') || place === `chat:${chat.id}`;
-  /** What was said stays where it was said, too. The code holds it back, because someone could talk the AI into telling. */
-  const mayHear = (interfaceId: string) => withAdmin || interfaceId === chat.id;
-  const messageHere = (id: string) => { const message = interfaces.message(project, id); return message && mayHear(message.interfaceId) ? message : undefined; };
-  /** A file is seen where it was sent. Once it is on an issue it belongs to the issue, which is the same in every chat. */
-  const fileHere = (id: string) => { const from = interfaces.sentWith(project, id); return (from && mayHear(from.interfaceId)) || board.hasFile(id) ? interfaces.file(project, id) : undefined; };
   const chatName = (id: string) => (id === chat.id ? 'this chat' : interfaces.get(project, id)?.slug ?? 'a removed chat');
   const placeName = (place: Place) => (place.startsWith('chat:') ? chatName(place.slice(5)) : place);
 
@@ -148,8 +121,8 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       return { actor: { kind: 'bot' }, source: id };
     }
     const [messageId, reactor] = id.split('/') as [string, string | undefined];
-    // Looking back over finished work, it is shown what was said about it in every chat, and tells nobody.
-    const message = run.lookingBack ? interfaces.message(project, messageId) : messageHere(messageId);
+    // Looking back over finished work, it is shown messages of several chats, and any of them may be the source.
+    const message = run.lookingBack ? interfaces.message(project, messageId) : sight.message(messageId);
     if (!message) throw new Refused(`"${id}" isn't a message or wake-up you can point to. Use an ID shown in the chat.`);
     let from = message.from;
     if (reactor !== undefined) {
@@ -169,18 +142,19 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
   const checkOne = (reason: string, asking: boolean) => {
     if (reason === 'request' || reason === 'judgement' || [...run.words.paragraphs, ...run.words.rules].some((w) => w.id === reason)
       || knowledge.playbooks().some((p) => p.name === reason) || run.skills.some((s) => s.name === reason)) return;
-    const item = knowledge.item(reason);
-    if (item?.state === 'active' && mayRead(item.place)) return;
+    const item = sight.item(reason);
+    if (item?.state === 'active') return;
     if (item?.state === 'proposed' && asking) return;
     if (item?.state === 'proposed') throw new Refused(`${reason} is waiting for a yes, so it is not in effect yet.`);
     throw new Refused(`"${reason}" isn't a paragraph, rule, playbook or memory item here. Give the mark of the words you are following, such as "§3" or "R4", a memory item's ID, a playbook's name, "request" or "judgement".`);
   };
-  const linkSource = (id: string, issue: number, change: Change) => {
+  /** Files go with it only when someone's message is about the issue itself, never for a note in the bot's own memory. */
+  const linkSource = (id: string, issue: number, change: Change, withFiles = true) => {
     const messageId = id.split('/')[0]!;
     const message = interfaces.message(project, messageId);
     if (!message) return;
     links.add(messageId, issue);
-    if (id === messageId) for (const file of message.files) board.addFile(issue, file, change);
+    if (withFiles && id === messageId) for (const file of message.files) board.addFile(issue, file, change);
   };
   const remember = (issue: number, items: Parameters<Knowledge['remember']>[1], change: Change) => {
     const { added, closed } = knowledge.remember(`issue:${issue}`, items, change);
@@ -199,7 +173,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     details: (args.details ?? []).map(({ label, value, from, team }) => {
       // A reaction keeps who reacted, so a yes from someone outside the team never passes for the word of whoever wrote the message.
       const place = from ?? source;
-      const known = place.startsWith('f') ? fileHere(place) !== undefined : place.startsWith('m') && messageHere(place.split('/')[0]!) !== undefined && interfaces.saidBy(project, place) !== undefined;
+      const known = place.startsWith('f') ? sight.file(place) !== undefined : place.startsWith('m') && sight.message(place) !== undefined && interfaces.saidBy(project, place) !== undefined;
       if (!known && from !== undefined) throw new Refused(`"${place}" isn't a message or file "${label}" can come from.`);
       return { label, value, from: known ? place : null, ...(team !== undefined && { team }) };
     }),
@@ -221,7 +195,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     return problems.length ? `The issue is saved. Only this part was not: ${problems.join(' ')}` : '';
   };
   const describing = (issue: number, files: { file: string; says: string }[] | undefined, change: Change) => (files ?? []).map(({ file, says }) => () => {
-    const known = fileHere(file);
+    const known = sight.file(file);
     if (!known) throw new Refused(`There is no file "${file}" here.`);
     board.addFile(issue, known, change);
     board.describeFile(issue, file, says, change);
@@ -307,15 +281,15 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     tool('search', 'Search past and current issues, what you have learned, and old messages' + (withAdmin ? ' in every chat' : ' in this chat') + '. Use it before opening an issue, to find duplicates and similar cases.',
       obj({ text: str({ description: 'Words to look for' }) }), ({ text: words }) => {
         const issues = findIssues(board, knowledge, words, 6).map((i) => issueText(run, i.number));
-        const messages = interfaces.search(project, words, { limit: 8, interfaceId: withAdmin ? undefined : chat.id }).map((m) => messageLine(m, look));
-        const items = knowledge.searchItems(words, 12).filter((i) => mayRead(i.place));
+        const messages = sight.search(words, 8).map((m) => messageLine(m, look));
+        const items = sight.searchItems(words, 12);
         return [`Issues:\n${issues.join('\n') || 'none'}`, `Learned:\n${items.map((i) => `${placeName(i.place)} ${itemLine(i, look.timeZone)}`).join('\n') || 'none'}`, `Messages:\n${messages.join('\n') || 'none'}`].join('\n\n');
       }),
     tool('open', 'Open one thing in full: an issue "#42", a message "m870" with those around it, a file "f12", something you learned "k7" with what it replaced, a playbook by its name, or an instruction document by its path. "board" shows every open issue and those finished lately, and "memory" everything you have learned.' + (withAdmin ? ' The short name of a chat, such as "team-group", shows what was said there lately.' : ''),
       obj({ id: str(), page: opt(int({ minimum: 1, description: 'For a PDF: show this page as an image' })) }), async ({ id, page }) => {
         if (/^#?\d+$/.test(id)) {
           const number = Number(id.replace('#', ''));
-          return `${issueText(run, number)}\n\nLog:\n${board.log(number).filter((e) => e.action !== 'memory').slice(-30).map((e) => `${shortTime(e.at, look.timeZone)} ${e.action}${e.field ? ` ${e.field}` : ''}: ${plain(JSON.stringify(e.before))} → ${plain(JSON.stringify(e.after), 300)} [${e.change.source ?? ''}${e.change.onWordOf ? `, on the word of ${e.change.onWordOf}` : ''}]`).join('\n')}`;
+          return `${issueText(run, number)}\n\nLog:\n${sight.log(number).slice(-30).map((e) => `${shortTime(e.at, look.timeZone)} ${e.action}${e.field ? ` ${e.field}` : ''}: ${plain(JSON.stringify(e.before))} → ${plain(JSON.stringify(e.after), 300)} [${e.change.source ?? ''}${e.change.onWordOf ? `, on the word of ${e.change.onWordOf}` : ''}]`).join('\n')}`;
         }
         if (id === 'board') {
           const all = board.list();
@@ -325,22 +299,22 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
           return `Open, ${still.length}:\n${still.slice(0, 60).map(line).join('\n') || 'none'}\n\nFinished, ${finished.length}. The latest:\n${finished.slice(0, 30).map(line).join('\n') || 'none'}`;
         }
         if (id === 'memory') {
-          const part = (title: string, place: Place) => { const items = knowledge.items(place); return items.length ? [`${title}:`, ...items.map((i) => `  ${itemLine(i, look.timeZone)}`)] : []; };
+          const part = (title: string, place: Place) => { const items = sight.items(place); return items.length ? [`${title}:`, ...items.map((i) => `  ${itemLine(i, look.timeZone)}`)] : []; };
           return [
             ...part('project', 'project'), ...knowledge.playbooks().map((p) => playbookText(p.name, knowledge, look.timeZone)),
-            ...interfaces.list(project).filter((c) => mayRead(`chat:${c.id}`)).flatMap((c) => part(`in ${chatName(c.id)}`, `chat:${c.id}`)),
+            ...sight.chats().flatMap((c) => part(`in ${chatName(c.id)}`, `chat:${c.id}`)),
             ...people.list().flatMap((p) => part(`about ${p.name}`, `person:${p.id}`)),
-            ...(knowledge.waiting().length ? ['waiting for a yes, so not in effect:', ...knowledge.waiting().map((i) => `  ${placeName(i.place)} ${itemLine(i, look.timeZone)}`)] : []),
+            ...(sight.waiting().length ? ['waiting for a yes, so not in effect:', ...sight.waiting().map((i) => `  ${placeName(i.place)} ${itemLine(i, look.timeZone)}`)] : []),
           ].join('\n') || 'You have learned nothing yet.';
         }
         if (/^m\d+$/.test(id)) {
-          const message = messageHere(id);
+          const message = sight.message(id);
           if (!message) throw new Refused(`There is no message ${id} in this chat.`);
-          const around = [...interfaces.history(project, message.interfaceId, { before: id, limit: 4 }), message, ...interfaces.history(project, message.interfaceId, { after: id, limit: 4 })];
+          const around = [...sight.history(message.interfaceId, { before: id, limit: 4 }), message, ...sight.history(message.interfaceId, { after: id, limit: 4 })];
           return `In ${interfaces.get(project, message.interfaceId)?.slug ?? 'a removed chat'}:\n${around.map((m) => messageLine(m, look)).join('\n')}`;
         }
         if (/^f\d+$/.test(id)) {
-          const found = fileHere(id) && await interfaces.readFile(project, id);
+          const found = await sight.readFile(id);
           if (!found) throw new Refused(`There is no file ${id} here.`);
           const { file, data } = found;
           if (/^image\/(png|jpeg|webp|gif)$/.test(file.mime)) {
@@ -360,19 +334,19 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
           return `${file.name} (${file.mime}) is saved for the team, but you can't read this kind of file yet.`;
         }
         if (/^k\d+$/.test(id)) {
-          const item = knowledge.item(id);
-          if (!item || !mayRead(item.place)) throw new Refused(`There is nothing learned called ${id} here.`);
+          const item = sight.item(id);
+          if (!item) throw new Refused(`There is nothing learned called ${id} here.`);
           const older = knowledge.history(id);
           return [`${placeName(item.place)} ${itemLine(item, look.timeZone)}, ${item.state}`, ...(older.length ? [`It replaced:\n${older.map((o) => itemLine(o, look.timeZone)).join('\n')}`] : [])].join('\n');
         }
-        const elsewhere = withAdmin && interfaces.list(project).find((c) => c.slug === id);
-        if (elsewhere) return `Said lately in ${id}:\n${interfaces.history(project, elsewhere.id, { limit: 40 }).map((m) => messageLine(m, look)).join('\n') || 'nothing yet'}`;
-        if (id === 'draft' && drafting) {
+        const lately = sight.chats().find((c) => c.slug === id);
+        if (lately) return `Said lately in ${id}:\n${sight.history(lately.id, { limit: 40 }).map((m) => messageLine(m, look)).join('\n') || 'nothing yet'}`;
+        if (id === 'draft' && withAdmin) {
           const draft = knowledge.draft();
           return Object.entries(draft?.docs ?? {}).map(([path, content]) => `=== ${path} ===\n${content || '(to be removed)'}`).join('\n\n') || 'Nothing has been written in the draft yet.';
         }
         if (knowledge.playbooks().some((p) => p.name === id)) return playbookText(id, knowledge, look.timeZone);
-        const content = knowledge.read(id);
+        const content = sight.text(id);
         if (!content) return `There is nothing called "${id}" yet.`;
         return content;
       }),
@@ -467,7 +441,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       const change = changeFrom(args.source);
       if (!board.get(args.issue)) throw new Refused(`There is no issue #${args.issue}.`);
       remember(args.issue, { add: args.add ?? [], close: args.close ?? [] }, change);
-      linkSource(args.source, args.issue, change);
+      linkSource(args.source, args.issue, change, false);
       return issueText(run, args.issue);
     }),
 
@@ -503,6 +477,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
     }),
     tool('react', 'React to a message instead of writing, when that is enough.', obj({ message: str(), emoji: str({ maxLength: 8 }), because }), async (args) => {
       checkReason(args.because);
+      if (!sight.message(args.message)) throw new Refused(`There is no message ${args.message} in this chat.`);
       await interfaces.react(project, args.message, args.emoji);
       return 'Done.';
     }),
@@ -531,7 +506,11 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       const wake = wakeups.set({ project, interfaceId: chat.id, issue: args.issue ?? null, due, reason: args.reason, skipIf, every: args.repeat ? (length ?? null) : null });
       return `Set ${wake.id} for ${shortTime(wake.due, timeZone)}.`;
     }),
-    tool('cancel_wake_up', 'Cancel a wake-up that is no longer needed.', obj({ id: str() }), ({ id }) => { wakeups.cancel(project, id); return 'Cancelled.'; }),
+    tool('cancel_wake_up', 'Cancel a wake-up that is no longer needed.', obj({ id: str() }), ({ id }) => {
+      if (!wakeups.pending(project, withAdmin ? undefined : chat.id).some((w) => w.id === id)) throw new Refused(`There is no wake-up ${id} waiting here.`);
+      wakeups.cancel(project, id);
+      return 'Cancelled.';
+    }),
 
     tool('learn', 'Keep something for future cases, or correct what you already know. Code tells the team, so don\'t announce it in a group yourself.', obj({
       where: str({ description: '"playbook:<kind of issue>": how to handle that kind of issue. "project": true or done everywhere. "chat": only in this chat. "person:p3": about someone registered.' }),
@@ -589,7 +568,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       if (args.tell?.trim() && waiting.length === 0 && matters && !refined && (place === 'project' || place.startsWith('playbook:'))) run.learned.push({ item: (added[0] ?? closed[0])!.id, tell: args.tell.trim() });
       // What people wrote beats what was learned, so the same thing would happen again.
       const written = changesWork && !run.lookingBack ? behind(args.source) : [];
-      if (written.length > 0) done.push(`What you did there rested on what the admin wrote: ${written.join(' and ')}. If those words still ask for it, what you just learned changes nothing: ${drafting ? 'say which words they are, and work out a change to them' : 'use tell_admin'}`);
+      if (written.length > 0) done.push(`What you did there rested on what the admin wrote: ${written.join(' and ')}. If those words still ask for it, what you just learned changes nothing: ${withAdmin ? 'say which words they are, and work out a change to them' : 'use tell_admin'}`);
       return text(`${done.join('. ')}.`, { learned: added.map((i) => i.id) });
     }),
     tool('confirm_learning', 'Record the answer about something that is waiting for a yes. The source must be the message of someone who may agree to it.', obj({
@@ -681,7 +660,7 @@ export function buildTools(run: RunContext): AgentTool<any>[] {
       return `In effect now: ${knowledge.acceptDraft(change).join(', ')}. The older versions are kept. You still see the old ones until you are next woken.`;
     }),
   ].filter((t) => (run.lookingBack ? LOOKING_BACK : TAKING_PART).includes(t.name) || BOTH.includes(t.name) || (withAdmin && t.name === 'my_records') || (!withAdmin && t.name === 'tell_admin')
-    || (drafting && DRAFTING.includes(t.name)) || (t.name === 'read_skill' && run.skills.length > 0));
+    || (withAdmin && DRAFTING.includes(t.name)) || (t.name === 'read_skill' && run.skills.length > 0));
 }
 
 const DRAFTING = ['draft_instructions', 'show_draft', 'finish_draft'];

@@ -8,7 +8,8 @@ import { sameName } from '../shared/names.ts';
 import { shortTime } from '../shared/time.ts';
 import type { Store } from './store.ts';
 import { markedText } from './prompt.ts';
-import { issueText, teamPlace } from './tools.ts';
+import { teamPlace } from './places.ts';
+import { issueText } from './tools.ts';
 import { issueLine, itemLine, messageLine, plain, playbookText, type Looks } from './view.ts';
 
 export type LookBackParts = { project: Project; interfaces: Interfaces; board: Board; knowledge: Knowledge; people: ProjectPeople; store: Store; look: Looks; now: Date };
@@ -46,9 +47,17 @@ Your team fixes the issues; you notice, ask, remember and remind. So study what 
 End with one short note on what you changed and why.`;
 
 const block = (tag: string, lines: string[]) => (lines.length ? `<${tag}>\n${lines.join('\n')}\n</${tag}>\n` : '');
-const open = (issue: Issue) => issue.status === 'new' || issue.status === 'in_progress';
+const unfinished = (issue: Issue) => issue.status === 'new' || issue.status === 'in_progress';
 
-function shared({ project, interfaces, knowledge, people, look, now }: LookBackParts) {
+/**
+ * What was said in a private chat is learned there, with the person who said it, or not at all. Looking back tells the team
+ * what it learned, so it studies only what was said in groups, and in the chat an issue came from.
+ */
+const studied = ({ project, interfaces }: LookBackParts, own?: string) => (interfaceId: string) => interfaceId === own || interfaces.get(project.id, interfaceId)?.kind === 'group';
+
+function shared(parts: LookBackParts) {
+  const { project, interfaces, knowledge, people, look, now } = parts;
+  const open = studied(parts);
   const chats = interfaces.list(project.id);
   const words = knowledge.words(chats.map((c) => c.slug));
   return {
@@ -59,7 +68,7 @@ function shared({ project, interfaces, knowledge, people, look, now }: LookBackP
       + block('people', people.list().map((p) => `${p.name} (${p.id}${p.team ? ', team' : ''}${p.admin ? ', admin' : ''})${p.about ? `: ${p.about}` : ''}`))
       + block('project_memory', knowledge.items('project').map((i) => itemLine(i, look.timeZone)))
       + block('playbooks', knowledge.playbooks().map((p) => `${p.name}: ${plain(p.when, 200)}`))
-      + block('waiting_for_a_yes', knowledge.waiting().map((i) => `${i.place} ${itemLine(i, look.timeZone)}`)),
+      + block('waiting_for_a_yes', knowledge.waiting().filter((i) => open(interfaces.message(project.id, i.source.split('/')[0]!)?.interfaceId ?? '')).map((i) => `${i.place} ${itemLine(i, look.timeZone)}`)),
   };
 }
 
@@ -71,15 +80,17 @@ export function lookBackOnIssue(parts: LookBackParts, number: number): Material 
   if (!issue || !chat) return undefined;
 
   const messages = new Map<string, Message>();
-  const add = (m: Message | undefined) => { if (m) messages.set(m.id, m); };
+  const add = (m: Message) => { messages.set(m.id, m); };
+  const open = studied(parts, chat.id);
   for (const id of store.messagesOf(project.id, number)) {
     const message = interfaces.message(project.id, id);
+    if (!message || !open(message.interfaceId)) continue;
     add(message);
     // The next few messages often hold the answer, even when nobody linked them to the issue.
-    if (message) interfaces.history(project.id, message.interfaceId, { after: id, limit: 3 }).forEach(add);
+    interfaces.history(project.id, message.interfaceId, { after: id, limit: 3 }).forEach(add);
   }
   const story = [...messages.values()].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))).slice(-60);
-  const alike = board.list().filter((i) => i.number !== number && !open(i) && i.labels.some((a) => issue.labels.some((b) => sameName(a, b)))).slice(0, 5);
+  const alike = board.list().filter((i) => i.number !== number && !unfinished(i) && i.labels.some((a) => issue.labels.some((b) => sameName(a, b)))).slice(0, 5);
   const books = knowledge.playbooks().filter((p) => issue.labels.some((label) => sameName(p.name, label)));
   const log = board.log(number).filter((e) => e.action !== 'memory' && e.action !== 'said');
   const { words, system, basics } = shared(parts);
@@ -101,10 +112,11 @@ export function lookBackOnDay(parts: LookBackParts, since: string | null): Mater
   const chats = interfaces.list(project.id);
   const chat = teamPlace(chats, knowledge) ?? chats[0];
   if (!chat) return undefined;
-  const runs = store.runsSince(project.id, since ?? '').filter((r) => r.interfaceId !== 'look-back');
+  const open = studied(parts);
+  const runs = store.runsSince(project.id, since ?? '').filter((r) => open(r.interfaceId));
   const from = since ?? new Date(parts.now.getTime() - 86_400_000).toISOString();
   const issues = board.list().filter((i) => i.updatedAt > from).slice(0, 40);
-  const said = chats.flatMap((c) => interfaces.history(project.id, c.id, { limit: 150 }).filter((m) => m.at > from && (m.from?.person?.team || m.from === null)).map((m) => `${c.slug} ${messageLine(m, look)}`)).slice(-120);
+  const said = chats.filter((c) => open(c.id)).flatMap((c) => interfaces.history(project.id, c.id, { limit: 150 }).filter((m) => m.at > from && (m.from?.person?.team || m.from === null)).map((m) => `${c.slug} ${messageLine(m, look)}`)).slice(-120);
   const { words, system, basics } = shared(parts);
   return {
     chat, words, system,

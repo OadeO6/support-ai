@@ -55,7 +55,7 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
   /** Events in one chat are saved one after another, so a slow download can't put them out of order. */
   const queues = new Map<string, Promise<void>>();
 
-  const toInterface = (row: any): Interface => ({ id: `i${row.id}`, project: row.project, adapter: row.adapter, chat: row.chat, kind: row.kind, name: row.name, slug: row.slug, builtIn: row.adapter in OWN_LINES });
+  const toInterface = (row: any): Interface => ({ id: `i${row.id}`, project: row.project, adapter: row.adapter, platform: adapters.get(row.adapter)?.platform ?? row.adapter, chat: row.chat, kind: row.kind, name: row.name, slug: row.slug, builtIn: row.adapter in OWN_LINES });
   const byId = (project: string, id: string) => {
     const row = db.prepare('SELECT * FROM interfaces WHERE project = ? AND id = ? AND removed = 0').get(project, idOf('i', id));
     return row ? toInterface(row) : undefined;
