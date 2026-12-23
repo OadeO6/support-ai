@@ -15,7 +15,7 @@ import { presenter, type Card } from './present.ts';
 
 /** Something it changed on the board, with the issue as it is now. */
 export type Changed = { issue: Card; did: string; /** What to undo, as long as that is possible. */ entry: number | null };
-export type Noted = { id: string; text: string; /** Where it holds, as "in Support group". */ where: string; undone: boolean };
+export type Noted = { id: string; text: string; /** Where it holds, as "in Support group". */ where: string; /** What became of it since. Only what holds can be undone. */ now: 'holds' | 'changed' | 'ended' | 'undone' | 'refused' };
 export type Said = {
   id: string; at: string; mine: boolean; text: string; files: { id: string; name: string; mime: string }[];
   /** What it looked at before saying this. */
@@ -26,7 +26,7 @@ export type Said = {
   asks: { id: string } | null;
   /** The admin's own words that it quotes, and where they are. */
   quotes: { text: string; where: string; /** They say something else by now. */ changed: boolean }[];
-  /** This message showed the draft. The last one that did holds the draft as it is now, the others what it was. */
+  /** This message showed the draft: the one there is now, or what it was before. */
   draft: 'now' | 'before' | null;
   /** What the admin did with the draft that was shown here. */
   decided: { accepted: boolean; changes: number } | null;
@@ -69,7 +69,15 @@ function conversation(app: App, project: Project) {
       return done.map(({ did, undo, id }) => ({ issue: card!, did, entry: undo ? id : null }));
     });
   };
-  const noted = (id: string): Noted[] => { const item = knowledge.item(id); return item && item.state !== 'proposed' ? [{ id, text: item.text, where: where(item), undone: item.state === 'closed' }] : []; };
+  const noted = (id: string): Noted[] => {
+    const item = knowledge.item(id);
+    if (!item || item.state === 'proposed') return [];
+    // A yes put another item in its place, which is the one that holds.
+    if (item.state === 'agreed') return item.replacedBy ? noted(item.replacedBy) : [];
+    const over = item.until !== null && item.until <= app.clock.now().toISOString();
+    const now = item.state === 'refused' ? 'refused' : item.state === 'replaced' ? 'changed' : over ? 'ended' : item.state === 'closed' ? 'undone' : 'holds';
+    return [{ id, text: item.text, where: where(item), now }];
+  };
 
   return {
     names,
@@ -81,20 +89,13 @@ function conversation(app: App, project: Project) {
       const known = knowledge.everWritten().map((w) => ({ text: plainly(w.text), where: docTitle(w.path, nameOf).replace(': ', ', '), changed: !w.still }));
       /** Each message it sent, with the run that sent it. What came before goes above the first, and what came of it below the last. */
       const sent = new Map<string, { run: Run; first: boolean; last: boolean; drafted: boolean }>();
-      for (const run of app.engine.runs(project.id, chat.id, 100)) {
+      for (const run of messages.length > 0 ? app.engine.runsBetween(project.id, chat.id, messages[0]!.at, messages.at(-1)!.at) : []) {
         const sends = run.steps.flatMap((s) => { const id = ['send_message', 'show_draft'].includes(s.tool) && !s.refused ? s.result.match(/^Sent as (m\d+)/)?.[1] : undefined; return id ? [{ id, drafted: s.tool === 'show_draft' }] : []; });
         sends.forEach(({ id, drafted }, i) => sent.set(id, { run, drafted, first: i === 0, last: i === sends.length - 1 }));
       }
-      const shown = [...sent].filter(([, by]) => by.drafted).map(([id]) => id).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
-      const lastShown = Object.keys(knowledge.draft()?.docs ?? {}).length > 0 ? shown.at(-1) : undefined;
-      const decisions = knowledge.decisions();
-      /** The first decision after it was shown there, unless a newer draft was shown before that. */
-      const decided = (m: Message): Said['decided'] => {
-        const next = shown[shown.indexOf(m.id) + 1];
-        const until = next && app.interfaces.message(project.id, next)?.at;
-        const found = m.id === lastShown ? undefined : decisions.find((d) => d.at >= m.at && (!until || d.at < until));
-        return found ? { accepted: found.accepted, changes: found.changes } : null;
-      };
+      const draft = knowledge.draft();
+      const drafted = draft && Object.keys(draft.docs).length > 0 ? draft.lastShownIn : null;
+      const decisions = new Map(knowledge.decisions().map((d) => [d.shownIn, { accepted: d.accepted, changes: d.changes }]));
       return { older, messages: messages.map((m: Message): Said => {
         const by = sent.get(m.id);
         const items = app.engine.learnedIn(project.id, m.id);
@@ -104,7 +105,7 @@ function conversation(app: App, project: Project) {
           id: m.id, at: m.at, mine: m.from !== null, text: m.text.replace(/@([pc]\d+)/g, (_, id: string) => show.who(id).name), files: m.files.map(({ id, name, mime }) => ({ id, name, mime })),
           looked: by?.first ? lookedAt(by.run.steps.filter((s) => !s.refused), names) : [], changed: by?.last ? changed(by.run) : [], noted: [...new Set(learned)].flatMap(noted),
           asks: waiting ? { id: waiting } : null, quotes: m.from ? [] : quotesIn(m.text).flatMap((text) => known.find((w) => w.text === text || (text.length > 30 && w.text.includes(text))) ?? []),
-          draft: by?.drafted ? (m.id === lastShown ? 'now' : 'before') : null, decided: by?.drafted ? decided(m) : null,
+          draft: by?.drafted ? (m.id === drafted ? 'now' : 'before') : null, decided: decisions.get(m.id) ?? null,
         };
       }) };
     },
@@ -134,7 +135,7 @@ export function assistantRoutes(app: App) {
       const { project, chat } = at(c);
       const talk = conversation(app, project);
       const { state, step } = app.engine.work(chat);
-      return c.json({ ...talk.said(chat, c.req.query('before')), state, doing: step && told(step, talk.names)[0], live: app.interfaces.live(chat) });
+      return c.json({ ...talk.said(chat, c.req.query('before')), state, doing: step && told(step, talk.names)[0] });
     })
     .get('/assistant/search', (c) => {
       const { project, chat } = at(c);
@@ -143,10 +144,10 @@ export function assistantRoutes(app: App) {
     })
     .post('/assistant', async (c) => {
       const { project, me } = at(c);
-      const { text, files } = await received(c);
+      const { text, files, key } = await received(c);
       if (!text && files.length === 0) throw new Problem(400, 'Write something first.');
       if (text.length > 20_000) throw new Problem(413, 'That is too long for one message. Send it as a file instead.');
-      await app.web.say(project.id, me.name, text, files.map(({ data, ...file }) => ({ ...file, read: async () => data })));
+      await app.web.say(project.id, me.name, text, files.map(({ data, ...file }) => ({ ...file, read: async () => data })), key);
       return c.json({ ok: true });
     })
     .get('/assistant/files/:file', async (c) => {

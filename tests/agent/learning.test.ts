@@ -459,3 +459,39 @@ test('when one part of what it learns is refused, nothing of it is kept', async 
   assert.deepEqual([t.knowledge.items('playbook:refunds'), t.knowledge.waiting()], [[], []]);
   await t.app.close();
 });
+
+test('what had to wait is told once, also when the app is slow, and not lost when it is away', async () => {
+  const t = await setup();
+  await t.pass(13 * HOUR);
+  t.script(learn('m1', [{ kind: 'rule', text: 'Say the gate number' }], { where: 'project', tell: 'I will say the gate number.' }), done());
+  await t.chat.say(lead.address, lead, 'always say the gate number');
+  await t.settle();
+  const { send } = t.chat.adapter;
+  t.chat.adapter.send = async () => { throw new Error('not connected'); };
+  await t.pass(9 * HOUR);
+  assert.deepEqual(t.inTeam(), []);
+  t.chat.adapter.send = async (...args) => { await new Promise((r) => setTimeout(r, 60)); return send(...args); };
+  await t.pass(6 * 60_000);
+  for (let i = 0; i < 4; i++) { t.app.engine.tick(); await new Promise((r) => setTimeout(r, 20)); }
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(t.inTeam().length, 1);
+  await t.app.close();
+});
+
+test('a change on a page at night is looked at in the morning, unless it is urgent', async () => {
+  const t = await setup({ undoMs: 0 });
+  const word = { actor: { kind: 'person' as const, personId: t.p.tunde }, source: 'dashboard' };
+  for (const urgent of [false, true]) t.board.create({ title: 'x', submitter: { id: null, name: 'Ada' }, interfaceId: t.support.id, separate: true, urgent }, { actor: { kind: 'bot' }, source: 'm1' });
+  await t.pass(13 * HOUR);
+  const saw: string[] = [];
+  t.script((c) => { saw.push(newest(c)); return done(); }, (c) => { saw.push(newest(c)); return done(); });
+  t.board.update(1, { assignee: t.p.tunde }, word);
+  t.board.update(2, { assignee: t.p.tunde }, word);
+  await new Promise((r) => setTimeout(r, 30));
+  await t.settle();
+  assert.equal(saw.length, 1);
+  assert.match(saw[0]!, /changed its status and who has it\. Now: #2/);
+  await t.pass(9 * HOUR);
+  assert.match(saw[1]!, /That was in quiet hours, so look at #1/);
+  await t.app.close();
+});

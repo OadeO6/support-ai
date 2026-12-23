@@ -138,7 +138,9 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
           missed += `\n[${file.name} could not be downloaded]`;
         }
       }
-      return db.transaction((): ChatEvent => {
+      return db.transaction((): ChatEvent | undefined => {
+        // The same one may have come again while its files were being saved.
+        if (byExternal(chat, event.id)) return undefined;
         const by = seen(chat.project, adapter.platform, event.from);
         const reply = event.replyTo === undefined ? undefined : byExternal(chat, event.replyTo);
         const tagged = event.tags?.includes(adapter.address) === true || reply?.contact === null;

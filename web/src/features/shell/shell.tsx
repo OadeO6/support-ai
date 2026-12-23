@@ -28,8 +28,8 @@ function usePages() {
   ];
 }
 /** The assistant beside the page: whether it is open, and the button that opens and closes it. */
-type Asking = { asking: boolean; onAsk: () => void };
-function Menu({ asking, onAsk }: Asking) {
+type Asking = { asking: boolean; onAsk: () => void; /** Without it the assistant opens on its own page. */ room: boolean };
+function Menu({ asking, onAsk, room }: Asking) {
   const pages = usePages();
   const { data } = useBoard();
   return (
@@ -39,7 +39,7 @@ function Menu({ asking, onAsk }: Asking) {
           <Link to={to} aria-current={here ? 'page' : undefined} className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 aria-[current]:bg-accent aria-[current]:font-medium aria-[current]:text-foreground [&>svg]:size-4">
             {mark}<span className="flex-1">{name}</span>{name === 'Issues' && <span className="text-meta font-normal text-faint">{data?.counts.open || ''}</span>}
           </Link>
-        {name === 'Assistant' && !here && <Button variant="ghost" size="icon" className="absolute top-1/2 right-1 size-6 -translate-y-1/2 aria-expanded:bg-accent" aria-label="The assistant beside this page" aria-expanded={asking} onClick={onAsk}><PanelRight className="size-3.5" /></Button>}
+        {name === 'Assistant' && !here && <Button variant="ghost" size="icon" className="absolute top-1/2 right-1 size-6 -translate-y-1/2 aria-expanded:bg-accent" aria-label={room ? 'The assistant beside this page' : 'Open the assistant'} {...(room && { 'aria-expanded': asking })} onClick={onAsk}><PanelRight className="size-3.5" /></Button>}
         </div>
       ))}
     </nav>
@@ -104,7 +104,7 @@ function Frame({ children }: { children: ReactNode }) {
   return (
     <Context value={{ newIssue }}>
       <div className={cn('flex h-dvh', phone && 'flex-col bg-background')}>
-        {phone ? onBoard && <PhoneBar onSearch={() => setSearching(true)} onNew={() => newIssue()} /> : <SideMenu onSearch={() => setSearching(true)} asking={asking} onAsk={() => { if (room) setAsking(!asking); else void navigate(`/p/${id}/assistant`); }} />}
+        {phone ? onBoard && <PhoneBar onSearch={() => setSearching(true)} onNew={() => newIssue()} /> : <SideMenu onSearch={() => setSearching(true)} asking={asking} room={room} onAsk={() => { if (room) setAsking(!asking); else void navigate(`/p/${id}/assistant`); }} />}
         <main className={cn('min-h-0 min-w-0 flex-1', !phone && 'my-2 mr-2 overflow-hidden rounded-xl border bg-background')}>{children}</main>
         {asking && me.admin && room && !onAssistant && <AssistantPanel onClose={() => setAsking(false)} />}
         {phone && !inIssue && <BottomBar />}

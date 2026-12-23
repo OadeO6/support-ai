@@ -36,6 +36,8 @@ export type RunContext = {
   seesImages: () => boolean;
   /** Looking back over finished work: only memory can change, and a finished issue may be the source. */
   lookingBack: boolean;
+  /** Someone has just written here, so an answer disturbs nobody, whatever the hour. */
+  answering: boolean;
   /** The admin's words as this run was shown them, so what it points to can be checked. */
   words: Words;
   /** The skills it may use in this chat. */

@@ -1,8 +1,8 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useProject } from '@/features/project';
 import { api, ask, Failed, send } from '@/lib/api';
-import { say } from '@/lib/say';
-import { useUnsent } from '@/lib/unsent';
+import { say, sayWhy } from '@/lib/say';
+import { useUnsent } from '@/features/unsent';
 
 const project = api.projects[':project'];
 
@@ -32,12 +32,14 @@ export type Unsent = { key: string; text: string; files: File[]; /** Why it didn
 export function useWrite() {
   const { id } = useProject();
   const refresh = useRefresh();
-  const [unsent, setUnsent] = useUnsent<Unsent[]>(`${id}/assistant/failed`, []);
+  const [unsent, setUnsent] = useUnsent<Unsent[]>(`assistant/failed`, []);
   const go = async (message: Unsent) => {
     const { key, text, files } = message;
     setUnsent((now) => [...now.filter((m) => m.key !== key), { ...message, problem: null }]);
     const form = new FormData();
     form.set('text', text);
+    // Sent again because only the answer was lost, it is not saved twice.
+    form.set('key', key);
     for (const file of files) form.append('file', file);
     try {
       await send(`/projects/${id}/assistant`, form);
@@ -52,7 +54,6 @@ export function useWrite() {
 
 export const useDraft = () => { const { id } = useProject(); return useQuery({ queryKey: ['project', id, 'assistant', 'draft'], queryFn: () => ask(project.draft.$get({ param: { project: id } })), select: (d) => d.draft }); };
 
-const sayWhy = (error: unknown) => say(error instanceof Failed ? error.message : 'Something went wrong. Try again in a moment.');
 /** One of the small actions in the conversation. What is on the page is asked for again either way, because a refusal means it was out of date. */
 function useAct<T, R>(run: (id: string, input: T) => Promise<R>, done?: (result: R) => void) {
   const { id } = useProject();

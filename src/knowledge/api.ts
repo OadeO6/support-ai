@@ -26,6 +26,8 @@ export type Draft = {
   at: string;
   /** The message that showed the admin exactly this draft. Null when they haven't seen it as it is now. */
   shownIn: string | null;
+  /** The last message that showed it, also when it has changed since. */
+  lastShownIn: string | null;
   /** What they were shown last, if the instructions haven't changed since. */
   seen: Pick<Draft, 'docs' | 'assumed' | 'clashes'> | null;
   /** Stands for exactly this draft and what it would replace. */
@@ -68,8 +70,10 @@ export type MemoryItem = {
   team: boolean;
   /** When a notice stops being true. */
   until: string | null;
-  /** `proposed` waits for someone's yes and is not in effect. */
-  state: 'active' | 'proposed' | 'replaced' | 'closed';
+  /** `proposed` waits for someone's yes and is not in effect. It ends as `agreed`, with a new item in effect, or as `refused`. */
+  state: 'active' | 'proposed' | 'agreed' | 'refused' | 'replaced' | 'closed';
+  /** The item that took its place. */
+  replacedBy: string | null;
   at: string;
   /** Issues where an action rested on this item, and how many of those were then resolved. */
   used: number;
@@ -108,8 +112,8 @@ export interface Knowledge {
   putBack(change: Change, stamp: string): void;
   /** Admin only. */
   dropDraft(change: Change): void;
-  /** What became of each draft, oldest first. */
-  decisions(): { at: string; accepted: boolean; changes: number }[];
+  /** What became of each draft, oldest first, and the last message that had shown it. */
+  decisions(): { accepted: boolean; changes: number; shownIn: string | null }[];
 
   /** The project's words and those of the given interfaces, by their short names. Without any, every interface's. */
   words(slugs?: string[]): Words;

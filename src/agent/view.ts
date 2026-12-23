@@ -5,6 +5,7 @@ import type { Pdf } from '../media/index.ts';
 import { docTitle, type Knowledge, type MemoryItem, type Place, type Words } from '../knowledge/index.ts';
 import type { People } from '../projects/index.ts';
 import { shortTime } from '../shared/time.ts';
+import type { Sight } from './sight.ts';
 import type { Resting, Run } from './store.ts';
 
 /** Everything typed by people passes through here, so nobody can fake a line, a tag or someone's name. */
@@ -82,13 +83,13 @@ export function itemLine(item: MemoryItem, timeZone: string): string {
 }
 
 /** What the team had it drop, so it doesn't learn it again. */
-export const droppedLine = (knowledge: Knowledge, place: Place) => {
-  const gone = knowledge.dropped(place);
+export const droppedLine = (sight: Pick<Sight, 'dropped'>, place: Place) => {
+  const gone = sight.dropped(place);
   return gone.length ? [`Dropped before, so don't bring back: ${gone.map((i) => `"${plain(i.text, 120)}"`).join(', ')}`] : [];
 };
 
 /** What people wrote for this kind of issue comes first, because it wins over what the bot learned. */
-export function playbookText(name: string, knowledge: Knowledge, timeZone: string): string {
+export function playbookText(name: string, { knowledge, sight, look: { timeZone } }: { knowledge: Knowledge; sight: Pick<Sight, 'dropped'>; look: Pick<Looks, 'timeZone'> }): string {
   const written = knowledge.read(`playbooks/${name}/SKILL.md`);
   const learned = knowledge.items(`playbook:${name}`);
   const order = ['when', 'ask', 'check', 'cause', 'handler', 'approval', 'avoid'];
@@ -97,7 +98,7 @@ export function playbookText(name: string, knowledge: Knowledge, timeZone: strin
     `Playbook ${name}${knowledge.locked(`playbook:${name}`) ? ' (locked by the admin)' : ''}`,
     ...(written ? [`Written by the admin. This wins over what you learned:\n${written.trim()}`] : []),
     ...(steps.length ? [`${written ? 'What you learned:\n' : ''}${steps.join('\n')}`] : []),
-    ...droppedLine(knowledge, `playbook:${name}`),
+    ...droppedLine(sight, `playbook:${name}`),
   ].join('\n');
 }
 

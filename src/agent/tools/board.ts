@@ -30,7 +30,7 @@ const boardParts = {
 };
 
 export function boardTools(run: RunContext): AgentTool<any>[] {
-  const { project, chat, interfaces, board, knowledge, sight, people, look } = run;
+  const { project, chat, interfaces, board, knowledge, sight, people } = run;
   const { changeFrom, checkReason, used, linkSource, tool } = kit(run);
   const remember = (issue: number, items: Parameters<Knowledge['remember']>[1], change: Change) => {
     const { added, closed } = knowledge.remember(`issue:${issue}`, items, change);
@@ -79,7 +79,7 @@ export function boardTools(run: RunContext): AgentTool<any>[] {
   /** Playbooks shown so far in this run, so one isn't repeated each time. */
   const withPlaybook = (labels: string[], number: number, hints: string) => {
     const books = knowledge.playbooks().filter((p) => labels.some((label) => sameName(p.name, label)));
-    return [issueText(run, number), ...books.map((p) => playbookText(p.name, knowledge, look.timeZone)), hints].filter(Boolean).join('\n\n');
+    return [issueText(run, number), ...books.map((p) => playbookText(p.name, run)), hints].filter(Boolean).join('\n\n');
   };
 
   return [

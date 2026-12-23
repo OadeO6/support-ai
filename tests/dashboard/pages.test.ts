@@ -385,6 +385,25 @@ describe('the pages', { skip, concurrency: 3 }, () => {
     assert.equal(await page.getByRole('button', { name: 'Work out a change' }).count(), 0);
   });
 
+  test('what someone had not sent waits for them alone, when the session ends and somebody else signs in', async (test) => {
+    const t = await open(test, '/issues/8');
+    const { page } = t;
+    await page.getByRole('textbox', { name: 'A note for the team' }).fill('Only Bola should see this');
+    const signIn = async (name: string) => {
+      await page.waitForURL(/sign-in/, { timeout: 10_000 });
+      await page.getByLabel('Email').fill(`${name}@example.com`);
+      await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      await page.getByRole('heading', { level: 1, name: /^Paid on Friday/ }).waitFor();
+      return page.getByRole('textbox', { name: 'A note for the team' }).inputValue();
+    };
+    const end = async () => { await page.context().clearCookies(); t.board.update(8, { urgent: !t.board.get(8)!.urgent }, { actor: { kind: 'bot' }, source: 'm999' }); await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); t.server.closeAllConnections(); };
+    await end();
+    assert.equal(await signIn('tunde'), '');
+    await end();
+    assert.equal(await signIn('bola'), 'Only Bola should see this');
+  });
+
   test('the assistant beside another page, and finding something that was said', async (test) => {
     const { page } = await open(test);
     await card(page, 'Stuck at the gate').waitFor();

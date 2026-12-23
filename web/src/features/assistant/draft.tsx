@@ -16,12 +16,16 @@ const small = 'text-xs font-medium text-faint';
 function Changes({ draft }: { draft: DraftShown }) {
   const leaveOut = useLeaveOut();
   return (
-    <div className="divide-y *:px-4 *:py-3.5 max-md:*:px-5">
+    <div data-draft tabIndex={-1} className="outline-none divide-y *:px-4 *:py-3.5 max-md:*:px-5">
       {draft.changes.map(({ path, index, title, heading, was, now }) => (
         <section key={`${path} ${index}`} aria-label={title}>
           <div className="mb-1.5 flex items-center justify-between gap-3">
             <h3 className={small}>{title}{heading && !now.includes(heading) && `, under “${heading.replace(/^#+ /, '')}”`}</h3>
-            <Button variant="link" size="text" disabled={leaveOut.isPending} onClick={() => leaveOut.mutate({ stamp: draft.stamp, path, index })}>Leave out</Button>
+            <Button variant="link" size="text" disabled={leaveOut.isPending} onClick={(event) => {
+              // The button goes away with its change, so the keyboard goes on from the draft itself.
+              const place = event.currentTarget.closest<HTMLElement>('[data-draft]');
+              leaveOut.mutate({ stamp: draft.stamp, path, index }, { onSuccess: () => place?.focus() });
+            }}>Leave out</Button>
           </div>
           <div className="flex gap-3">
             {was.length === 0 && <span className="text-meta leading-(--text-document--line-height) font-medium text-assistant">New</span>}
@@ -47,15 +51,17 @@ function Decide({ draft, onDone }: { draft: DraftShown; onDone?: () => void }) {
   const accept = useAccept();
   const discard = useDiscard();
   const busy = accept.isPending || discard.isPending;
+  /** Where it stood there is only a line now, so the keyboard goes on with what to say next. */
+  const done = () => { onDone?.(); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-write]')?.focus({ preventScroll: true })); };
   if (sure) {
     return (
       <div role="alert" className="flex flex-wrap items-center gap-2 max-md:*:flex-1"><p className="mr-auto text-sm max-md:basis-full">Discard this draft? It can't be brought back.</p>
-        <Button variant="ghost" autoFocus onClick={() => setSure(false)}>Keep it</Button><Button disabled={busy} onClick={() => discard.mutate(draft.stamp, { ...(onDone && { onSuccess: onDone }) })}>Discard</Button></div>
+        <Button variant="ghost" autoFocus onClick={() => setSure(false)}>Keep it</Button><Button disabled={busy} onClick={() => discard.mutate(draft.stamp, { onSuccess: done })}>Discard</Button></div>
     );
   }
   return (
     <div className="flex gap-2 max-md:flex-row-reverse max-md:*:flex-1">
-      <Button disabled={busy} onClick={() => accept.mutate(draft.stamp, { ...(onDone && { onSuccess: onDone }) })}>Accept</Button>
+      <Button disabled={busy} onClick={() => accept.mutate(draft.stamp, { onSuccess: done })}>Accept</Button>
       <Button variant="ghost" className="max-md:border-input" disabled={busy} onClick={() => setSure(true)}>Discard</Button>
     </div>
   );
@@ -73,7 +79,7 @@ export function DraftCard({ small, onReview }: { small: boolean; onReview: () =>
   if (!draft) return null;
   if (phone || small) return <Button variant="outline" className="self-start" onClick={onReview}>Review the draft</Button>;
   return (
-    <section aria-label="Draft" className="overflow-hidden rounded-xl border border-assistant-line">
+    <section data-draft tabIndex={-1} aria-label="Draft" className="outline-none overflow-hidden rounded-xl border border-assistant-line">
       <Head draft={draft} as="h2" />
       <Changes draft={draft} />
       <footer className="px-3 pt-2.5 pb-3"><Decide draft={draft} /></footer>

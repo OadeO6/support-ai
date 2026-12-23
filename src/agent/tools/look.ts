@@ -37,7 +37,7 @@ export function lookTools(run: RunContext): AgentTool<any>[] {
         if (id === 'memory') {
           const part = (title: string, place: Place) => { const items = sight.items(place); return items.length ? [`${title}:`, ...items.map((i) => `  ${itemLine(i, look.timeZone)}`)] : []; };
           return [
-            ...part('project', 'project'), ...knowledge.playbooks().map((p) => playbookText(p.name, knowledge, look.timeZone)),
+            ...part('project', 'project'), ...knowledge.playbooks().map((p) => playbookText(p.name, run)),
             ...sight.chats().flatMap((c) => part(`in ${chatName(c.id)}`, `chat:${c.id}`)),
             ...people.list().flatMap((p) => part(`about ${p.name}`, `person:${p.id}`)),
             ...(sight.waiting().length ? ['waiting for a yes, so not in effect:', ...sight.waiting().map((i) => `  ${placeName(i.place)} ${itemLine(i, look.timeZone)}`)] : []),
@@ -81,7 +81,7 @@ export function lookTools(run: RunContext): AgentTool<any>[] {
           const draft = knowledge.draft();
           return Object.entries(draft?.docs ?? {}).map(([path, content]) => `=== ${path} ===\n${content || '(to be removed)'}`).join('\n\n') || 'Nothing has been written in the draft yet.';
         }
-        if (knowledge.playbooks().some((p) => p.name === id)) return playbookText(id, knowledge, look.timeZone);
+        if (knowledge.playbooks().some((p) => p.name === id)) return playbookText(id, run);
         const content = sight.text(id);
         if (!content) return `There is nothing called "${id}" yet.`;
         return content;

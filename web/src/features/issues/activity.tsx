@@ -11,7 +11,7 @@ import { useNow } from '@/hooks/use-now';
 import type { Activity as Entry, FullIssue } from '@/lib/api';
 import { moment } from '@/lib/time';
 import { above } from '@/lib/say';
-import { useUnsent } from '@/lib/unsent';
+import { useUnsent } from '@/features/unsent';
 import { cn } from '@/lib/utils';
 import { firstName } from '@/lib/words';
 import { useAddFiles, useAddNote, useUndo } from './data';
@@ -66,8 +66,7 @@ export function Activity({ issue, narrow }: { issue: FullIssue; narrow: boolean 
 
 /** A note is for the team. The assistant takes it into account and never repeats it to anyone else. */
 export function NoteBox({ issue, bar = false }: { issue: number; /** On one line at the bottom of a phone. */ bar?: boolean }) {
-  const { id } = useProject();
-  const [text, setText] = useUnsent(`${id}/${issue}/note`, '');
+  const [text, setText] = useUnsent(`${issue}/note`, '');
   const add = useAddNote();
   const files = useAddFiles();
   // Someone may go on typing while it is being saved. Only what was sent is taken out.

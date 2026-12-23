@@ -1,7 +1,8 @@
 // The admin's conversation with the assistant on the web, with a pretend AI.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ada, tunde } from '../helpers.ts';
+import { openStore } from '../../src/agent/store.ts';
+import { ada, lead, tunde } from '../helpers.ts';
 import { done, use } from '../agent/setup.ts';
 import { withPages } from './setup.ts';
 
@@ -35,13 +36,13 @@ test('the admin writes, and sees what it looked at, what it changed and what it 
   assert.deepEqual([mine.mine, mine.text, answer.mine, answer.text], [true, 'give #1 to Tunde, and look at pictures before you ask', false, 'Done. Tunde has it.']);
   assert.deepEqual(answer.looked, ['Read Support group', 'Looked at #001'], 'each once, and only looking');
   assert.deepEqual(answer.changed.map((c: any) => [c.issue.number, c.issue.assignee.name, c.did, c.entry !== null]), [[1, 'Tunde', 'assigned this to Tunde', true]]);
-  assert.deepEqual(answer.noted.map((n: any) => [n.text, n.where, n.undone]), [['Look at pictures before asking for something', 'in every interface', false]]);
+  assert.deepEqual(answer.noted.map((n: any) => [n.text, n.where, n.now]), [['Look at pictures before asking for something', 'in every interface', 'holds']]);
 
   assert.equal((await t.admin.post(`${t.base}/issues/1/undo`, { entry: answer.changed[0].entry })).status, 200);
   assert.equal(t.board.get(1)!.assignee, null);
   assert.equal((await t.admin.post(`${t.url}/learned/${answer.noted[0].id}/undo`)).status, 200);
   assert.deepEqual(t.knowledge.items('project'), []);
-  assert.equal((await t.talk()).messages[1].noted[0].undone, true);
+  assert.equal((await t.talk()).messages[1].noted[0].now, 'undone');
   assert.equal((await t.admin.post(`${t.url}/learned/${answer.noted[0].id}/undo`)).status, 404, 'only once');
   await t.app.close();
 });
@@ -137,5 +138,59 @@ test('while no AI account can answer, the page says so, and the message is kept'
   for (let i = 0; i < 100 && (await t.talk()).state !== 'stuck'; i++) await new Promise((r) => setTimeout(r, 10));
   const { state, messages } = await t.talk();
   assert.deepEqual([state, messages[0].text], ['stuck', 'are you there?']);
+  await t.app.close();
+});
+
+test('what became of something it noted: agreed, changed and ended are told apart from taken back', async () => {
+  const t = await talking();
+  const learn = (source: string, add: object[], risky = false) => use('learn', { where: 'project', source, risky, tell: 'From now on.', add } as any);
+  t.app.projects.update(t.project, { alertsTo: null });
+  t.knowledge.write('settings.md', 'Time zone: Africa/Lagos', t.word);
+  t.knowledge.remember('project', { add: [{ kind: 'rule', key: 'refunds', text: 'Every refund needs approval' }] }, { ...t.word, source: 'm1' });
+  t.script(learn('m1', [{ kind: 'rule', key: 'refunds', text: 'Refunds under 5,000 need no approval' }], true), done());
+  t.app.interfaces.remove(t.project, t.team.id);
+  await t.chat.say(lead.address, lead, 'small refunds need no approval');
+  await t.settle();
+  const asked = (await t.talk()).messages.at(-1);
+  await t.admin.post(`${t.url}/learned/${asked.asks.id}/answer`, { yes: true });
+  const after = (await t.talk()).messages.at(-1);
+  assert.deepEqual([after.asks, after.noted.map((n: any) => [n.text, n.now])], [null, [['Refunds under 5,000 need no approval', 'holds']]]);
+  assert.equal((await t.admin.post(`${t.url}/learned/${after.noted[0].id}/undo`)).status, 200);
+  assert.deepEqual(t.knowledge.items('project').map((i) => i.text), ['Every refund needs approval'], 'what held before is back, and not the question');
+
+  t.script(learn('m3', [{ kind: 'rule', key: 'a', text: 'Ask for the receipt' }, { kind: 'notice', key: 'n', text: 'The portal is down', until: '3 hours' }]), t.answer('Noted.'), done());
+  await t.write('ask for the receipt, and the portal is down for 3 hours');
+  t.script(learn('m5', [{ kind: 'rule', key: 'a', text: 'Ask for the receipt and the date' }]), t.answer('Noted.'), done());
+  await t.write('and the date');
+  await t.pass(4 * 3_600_000);
+  assert.deepEqual((await t.talk()).messages.at(-3).noted.map((n: any) => n.now), ['changed', 'ended']);
+  await t.app.close();
+});
+
+test('a decision and a new draft stand where they belong, however much was said since', async () => {
+  const t = await talking();
+  const draft = (path: string, text: string) => use('draft_instructions', { write: [{ path, text }] });
+  t.script(draft('interfaces/team-group/rules.md', '- Keep it short.'), use('show_draft', {}), done());
+  await t.write('keep it short in the team group');
+  await t.admin.post(`${t.base}/draft/accept`, { stamp: (await t.admin.get(`${t.base}/draft`)).body.draft.stamp });
+  t.script(draft('interfaces/support-group/rules.md', '- Never answer at night.'), t.answer('And at weekends?'), done());
+  await t.write('never answer at night');
+  assert.deepEqual((await t.talk()).messages.map((m) => [m.draft, m.decided?.accepted ?? null]), [[null, null], ['before', true], [null, null], [null, null]], 'the new one has not been shown yet');
+  const web = t.app.interfaces.list(t.project).find((c) => c.adapter === 'web')!;
+  const store = openStore(t.app.db);
+  for (let i = 0; i < 120; i++) store.addRun({ project: t.project, interfaceId: web.id, startedAt: '2030-01-01T00:00:00Z', endedAt: '2030-01-01T00:00:01Z', model: null, saw: '', steps: [], note: '', error: null, tokensIn: 0, tokensOut: 0, cost: 0 });
+  assert.equal((await t.talk()).messages[1].draft, 'before');
+  await t.app.close();
+});
+
+test('a message sent again because the answer got lost is saved once', async () => {
+  const t = await talking();
+  const send = (key: string) => { const form = new FormData(); form.set('text', 'One\r\nTwo'); form.set('key', key); return t.admin.send('POST', t.url, form); };
+  t.script(done(), done());
+  await Promise.all([send('the-same-key'), send('the-same-key')]);
+  await send('the-same-key');
+  await send('another-key');
+  await t.settle();
+  assert.deepEqual((await t.talk()).messages.map((m) => m.text), ['One\nTwo', 'One\nTwo']);
   await t.app.close();
 });

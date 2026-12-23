@@ -29,7 +29,8 @@ export function openLine(line: OwnLine, clock: Clock = realClock) {
       watching.set(lineAddress(project), watchers.add(show));
       return () => { watchers.delete(show); };
     },
-    say: (project: string, name: string, text: string, files: IncomingFile[] = []) =>
-      receive({ type: 'message', chat: lineAddress(project), from: { address: lineAddress(project), name }, id: id(), text, at: clock.now().toISOString(), files }),
+    /** Said twice with the same `key`, it is saved once. */
+    say: (project: string, name: string, text: string, files: IncomingFile[] = [], key = id()) =>
+      receive({ type: 'message', chat: lineAddress(project), from: { address: lineAddress(project), name }, id: key, text, at: clock.now().toISOString(), files }),
   };
 }

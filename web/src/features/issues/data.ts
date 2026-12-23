@@ -2,7 +2,7 @@ import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient }
 import type { InferRequestType } from 'hono/client';
 import { useNameOf, useProject } from '@/features/project';
 import { api, ask, Failed, send, type Card, type Who } from '@/lib/api';
-import { say } from '@/lib/say';
+import { say, sayWhy } from '@/lib/say';
 import { firstName, lowerFirst, numberText } from '@/lib/words';
 import { isFinished } from './order';
 import type { FilterName } from './use-view';
@@ -51,7 +51,6 @@ const useRefresh = () => {
   const client = useQueryClient();
   return (number?: number) => Promise.all([client.invalidateQueries({ queryKey: ['project', id, 'board'] }), ...(number === undefined ? [] : [client.invalidateQueries({ queryKey: ['project', id, 'issue', number] })])]);
 };
-export const sayWhy = (error: unknown) => { say(error instanceof Failed ? error.message : 'Something went wrong. Try again in a moment.'); };
 
 /**
  * Changes one issue. With `done`, a line at the bottom says so and offers Undo for ten seconds. Errors are shown there too,

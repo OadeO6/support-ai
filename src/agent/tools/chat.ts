@@ -4,7 +4,7 @@ import { arr, bool, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { findWaits, waitKey, waitName, type Issue, type Wait } from '../../board/index.ts';
 import type { Interface } from '../../interfaces/index.ts';
 import { Refused } from '../../shared/change.ts';
-import { afterQuietHours, duration, localTime, shortTime, validTimeZone } from '../../shared/time.ts';
+import { afterQuietHours, duration, shortTime, validTimeZone } from '../../shared/time.ts';
 import { SETTLED } from '../../wakeups/index.ts';
 import { personIn } from '../places.ts';
 import { because, issueNumber, kit, type RunContext } from './kit.ts';
@@ -15,7 +15,7 @@ const ASKS: Record<string, 'detail' | 'approval'> = { ask_details: 'detail', rem
 
 export function chatTools(run: RunContext): AgentTool<any>[] {
   const { project, chat, interfaces, board, knowledge, sight, people, wakeups, clock, links, look } = run;
-  const { checkReason, used, chatBySlug, tool, withAdmin } = kit(run);
+  const { checkReason, used, chatBySlug, later, tool, withAdmin } = kit(run);
   let sentCount = 0;
   /** What a message asks for, so nobody is counted as asked who wasn't. */
   const askedFor = (issue: Issue, args: { purpose: string; text: string; reply_to?: string; asks_for?: string[] }, target: Interface): Wait[] => {
@@ -86,8 +86,7 @@ export function chatTools(run: RunContext): AgentTool<any>[] {
       if (same) return `You already have ${same.id} for this, due ${shortTime(same.due, look.timeZone)}: ${same.reason}`;
       const length = duration(args.after);
       const timeZone = validTimeZone(knowledge.setting('time_zone', chat.slug));
-      const at = length !== undefined ? new Date(clock.now().getTime() + length) : localTime(args.after, timeZone);
-      if (!at) throw new Refused(`"${args.after}" isn't a length of time or a date and time.`);
+      const at = later(args.after);
       if (at.getTime() < clock.now().getTime() - 60_000) throw new Refused('That time has already passed.');
       const due = args.urgent ? at : afterQuietHours(at, knowledge.setting('quiet_hours', chat.slug), timeZone);
       const wake = wakeups.set({ project, interfaceId: chat.id, issue: args.issue ?? null, due, reason: args.reason, skipIf, every: args.repeat ? (length ?? null) : null });

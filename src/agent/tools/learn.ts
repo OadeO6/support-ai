@@ -74,6 +74,7 @@ export function learnTools(run: RunContext): AgentTool<any>[] {
       const change = changeFrom(args.source);
       const add = (args.add ?? []).map((item): NewItem => ({ ...item, kind: item.kind as NewItem['kind'], until: item.until ? later(item.until).toISOString() : null }));
       if (add.length === 0 && !args.close?.length) throw new Refused('Give something to add or close.');
+      for (const id of args.close ?? []) if (!sight.item(id)) throw new Refused(`There is no active item ${id} here.`);
       const changesWork = add.some((item) => TOLD.includes(item.kind));
       if (changesWork && !args.tell?.trim()) throw new Refused('This changes what you do, so add "tell": one short sentence for the team.');
       const book = place.startsWith('playbook:') ? place.slice(9) : undefined;
@@ -123,6 +124,7 @@ export function learnTools(run: RunContext): AgentTool<any>[] {
       const change = changeFrom(args.source);
       if (args.yes && !mayConfirm(change.onWordOf, people, knowledge)) throw new Refused('Only the admin, or someone named in the settings, can agree to this.');
       if (!args.yes && !people.get(change.onWordOf ?? '')?.team) throw new Refused('Only a team member can answer this.');
+      if (!sight.item(args.id)) throw new Refused(`There is nothing called ${args.id} waiting here.`);
       const item = knowledge.confirm(args.id, args.yes, change);
       return args.yes ? `In effect as ${item.id}.` : 'Dropped.';
     }),

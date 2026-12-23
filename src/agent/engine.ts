@@ -75,6 +75,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
   const boardNews = new Map<string, { before: Issue; by: string; timer: NodeJS.Timeout }>();
   let stopped = false;
   let lookingBack = false;
+  let tellingWaiting = false;
 
   const workers = new Set<(chat: Interface) => void>();
   const tellWork = (chat: Interface) => { for (const listener of workers) listener(chat); };
@@ -165,7 +166,11 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const changed = said.filter(([, of]) => JSON.stringify(of(before)) !== JSON.stringify(of(issue))).map(([name]) => name);
     if (changed.length === 0) return;
     const people = projects.people(project);
-    state(chat).triggers.push({ source: `b${number}`, line: `[b${number}] On the dashboard, ${plain(people.get(by)?.name ?? 'Someone', 40)} changed ${changed.join(' and ')}. Now: ${issueLine(issue, people)}`, issues: [number], messages: [] });
+    const what = `On the dashboard, ${plain(people.get(by)?.name ?? 'Someone', 40)} changed ${changed.join(' and ')}.`;
+    // Whoever works on the pages at night shouldn't make it write to everybody else.
+    const quiet = issue.urgent ? null : quietUntil(chat);
+    if (quiet) { wakeups.set({ project, interfaceId: chat.id, issue: number, due: quiet, reason: `${what} That was in quiet hours, so look at #${number} as it is now.`, skipIf: 'never' }); return; }
+    state(chat).triggers.push({ source: `b${number}`, line: `[b${number}] ${what} Now: ${issueLine(issue, people)}`, issues: [number], messages: [] });
     schedule(chat);
   };
 
@@ -247,12 +252,12 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       const { project: id, subject } = next;
       const project = projects.get(id)!;
       const now = clock.now();
-      const input: LookBackParts = { project, interfaces, board: parts.board(id), knowledge: parts.knowledge(id), people: projects.people(id), store, look: looks(id), now };
+      const input: LookBackParts = { project, interfaces, board: parts.board(id), knowledge: parts.knowledge(id), people: projects.people(id), store, look: looks(id), now, sightFor: (chat) => sightFor(chat, true) };
       const material = subject === 'night' ? lookBackOnDay(input, store.lookBack.lastDone(id, 'night')) : lookBackOnIssue(input, Number(subject.slice(6)));
       if (material) {
         const context: RunContext = {
           project: id, chat: material.chat, interfaces, board: input.board, knowledge: input.knowledge, people: input.people, sight: sightFor(material.chat, true), wakeups, clock, media: parts.media,
-          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, words: material.words, skills: [], shown: new Map(), records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
+          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, answering: false, words: material.words, skills: [], shown: new Map(), records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
         };
         const thought = await think({
           accounts, candidates, thinking, maxSteps: maxSteps * 2, sessionId: `${id}-look-back`, system: material.system, history: [], tools: buildTools(context),
@@ -275,30 +280,39 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
    * the admin's own lines disturb nobody.
    */
   const quietUntil = (chat: Interface, context?: RunContext): Date | null => {
-    if (chat.builtIn || (context && !context.lookingBack && context.chat.id === chat.id)) return null;
+    if (chat.builtIn || (context?.answering && context.chat.id === chat.id)) return null;
     const knowledge = parts.knowledge(chat.project);
     const now = clock.now();
     const end = afterQuietHours(now, knowledge.setting('quiet_hours', chat.slug), validTimeZone(knowledge.setting('time_zone', chat.slug)));
     return end > now ? end : null;
   };
-  /** What code says by itself, about things that can wait until morning. */
-  const tellLater = async (chat: Interface, context: RunContext | undefined, text: string, items: string[]) => {
-    const due = quietUntil(chat, context);
-    if (due) { store.later.add({ project: chat.project, interfaceId: chat.id, text, items, due: due.toISOString() }); return; }
+  const tell = async (chat: Interface, text: string, items: string[]): Promise<boolean> => {
     try {
       const message = await interfaces.send(chat.project, chat.id, { text });
       for (const item of items) store.learned.add(chat.project, message.id, item);
-    } catch (error) { console.error(`[${chat.project}] could not tell ${chat.slug}: ${text}`, error); }
+      return true;
+    } catch (error) { console.error(`[${chat.project}] could not tell ${chat.slug} yet: ${text}`, error); return false; }
+  };
+  const soon = () => new Date(clock.now().getTime() + 5 * 60_000);
+  /** What code says by itself, about things that can wait until morning, or until the chat app is back. */
+  const tellLater = async (chat: Interface, context: RunContext, text: string, items: string[]) => {
+    const due = quietUntil(chat, context) ?? (await tell(chat, text, items) ? null : soon());
+    if (due) store.later.add({ project: chat.project, interfaceId: chat.id, text, items, due: due.toISOString() });
   };
   /** What had to wait. Something that was dropped or answered meanwhile is no longer worth a message. */
   const tellWaiting = async (now: Date) => {
-    for (const { id, project, interfaceId, text, items } of store.later.due(now)) {
-      const chat = interfaces.get(project, interfaceId);
-      if (chat && !interfaces.live(chat)) continue;
-      store.later.done(id);
-      const still = items.length === 0 || items.some((item) => ['active', 'proposed'].includes(parts.knowledge(project).item(item)?.state ?? ''));
-      if (chat && still) await tellLater(chat, undefined, text, items);
-    }
+    // A chat app can be slower than the next tick, and nobody should hear the same twice.
+    if (tellingWaiting) return;
+    tellingWaiting = true;
+    try {
+      for (const { id, project, interfaceId, text, items } of store.later.due(now)) {
+        const chat = interfaces.get(project, interfaceId);
+        if (chat && !interfaces.live(chat)) continue;
+        const still = items.length === 0 || items.some((item) => ['active', 'proposed'].includes(parts.knowledge(project).item(item)?.state ?? ''));
+        const until = chat && still ? quietUntil(chat) ?? (await tell(chat, text, items) ? null : soon()) : null;
+        if (until) store.later.again(id, until); else store.later.done(id);
+      }
+    } finally { tellingWaiting = false; }
   };
   /** The team always hears what the bot learned, because code sends it rather than trusting the AI to remember. */
   const tellTeam = async (project: string, context: RunContext) => {
@@ -399,7 +413,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const context: RunContext = {
       project: id, chat, interfaces, board, knowledge, people, sight, wakeups, clock, media: parts.media, links, look,
       events: new Set(triggers.map((t) => t.source).filter((source) => !source.startsWith('m'))),
-      seesImages: () => model?.input.includes('image') === true, lookingBack: false, words, skills, shown: new Map(), records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
+      seesImages: () => model?.input.includes('image') === true, lookingBack: false, answering: news.length > 0, words, skills, shown: new Map(), records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
     };
     const saw = situation({ chat, news, triggers, board, knowledge, context, look, files: files.texts });
     const prompt: UserMessage = { role: 'user', content: [
@@ -492,11 +506,11 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const block = (tag: string, lines: string[]) => (lines.length ? `<${tag}>\n${lines.join('\n')}\n</${tag}>\n` : '');
     return {
       now: `Now: ${shortTime(clock.now(), look.timeZone)}\n`
-        + block('project_memory', [...knowledge.items('project').map((i) => itemLine(i, timeZone)), ...droppedLine(knowledge, 'project')])
+        + block('project_memory', [...knowledge.items('project').map((i) => itemLine(i, timeZone)), ...droppedLine(context.sight, 'project')])
         + block('this_chat_memory', here.filter((i) => i.kind !== 'person').map((i) => itemLine(i, timeZone)))
         + block('people_memory', known)
         + block('playbooks', books.map((b) => `${b.name}: ${plain(b.when, 200)}${types.includes(b.name) ? ' (shown below)' : ''}`))
-        + block('playbooks_in_use', types.map((type) => playbookText(type, knowledge, timeZone)))
+        + block('playbooks_in_use', types.map((type) => playbookText(type, context)))
         + block('waiting_for_a_yes', proposed.map((i) => `${i.place} ${itemLine(i, timeZone)}. Not in effect.`))
         + block('instructions_draft', context.sight.withAdmin ? draftState(knowledge) : [])
         + block('issues_in_focus', shown.map((n) => issueText(context, n)))
@@ -631,6 +645,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     /** Which items a message told people about, or asks a yes for. */
     learnedIn: store.learned.in,
     runs: store.runs,
+    runsBetween: store.runsBetween,
   };
 }
 export type Engine = ReturnType<typeof createEngine>;

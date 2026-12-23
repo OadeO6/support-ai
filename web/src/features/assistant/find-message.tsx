@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { CommandGroup, CommandItem } from '@/components/ui/command';
 import { useProject } from '@/features/project';
 import { useNow } from '@/hooks/use-now';
+import { sayWhy } from '@/lib/say';
 import { momentInWords } from '@/lib/time';
 import { useFoundMessages, useTalk } from './data';
 
@@ -22,9 +23,10 @@ export function FindMessage({ log }: { log: RefObject<HTMLDivElement | null> }) 
     setOpen(false);
     const find = () => log.current?.querySelector<HTMLElement>(`[data-message="${id}"]`);
     while (!find()) {
-      const { hasNextPage } = await fetchNextPage();
+      const { hasNextPage, isError } = await fetchNextPage();
       await new Promise(requestAnimationFrame);
-      if (!hasNextPage) break;
+      if (isError) sayWhy(null);
+      if (isError || !hasNextPage) break;
     }
     find()?.scrollIntoView({ block: 'center' });
     find()?.focus({ preventScroll: true });

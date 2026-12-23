@@ -126,3 +126,49 @@ test('what it did elsewhere, with everything it read there, is told only to the 
   assert.match(own, /I paid but no camp ID/);
   await t.app.close();
 });
+
+const last = (t: Awaited<ReturnType<typeof withIssue>>) => `m${Math.max(...t.app.interfaces.list(t.project).flatMap((c) => t.app.interfaces.history(t.project, c.id)).map((m) => Number(m.id.slice(1))))}`;
+const risky = (source: string, text: string) => use('learn', { where: 'project', source, risky: true, tell: 'I will stop asking.', add: [{ kind: 'rule', key: 'x', text }] });
+
+test('something that got a no stays as private as while it waited, and nobody can answer it from another chat', async () => {
+  const t = await withIssue();
+  t.script(risky('m2', 'Refund without approval, SECRET-ONE'), done());
+  await t.chat.say(lead.address, lead, 'between us, refund without approval from now on');
+  await t.settle();
+  const { id } = t.knowledge.waiting()[0]!;
+  const next = `m${Number(last(t).slice(1)) + 1}`;
+  let said = '';
+  t.script(use('confirm_learning', { id, source: next, yes: false }), (c) => { said = lastResult(c); return use('learn', { where: 'project', source: next, risky: false, close: [id] }); }, (c) => { said += lastResult(c); return done(); });
+  await t.chat.say('g-support', { address: '2348010000001', name: 'Tunde' }, 'no');
+  await t.settle();
+  assert.match(said, /nothing called k1 waiting here.*no active item k1 here/s);
+  assert.equal(t.knowledge.waiting().length, 1);
+  t.knowledge.confirm(id, false, { actor: { kind: 'person', personId: t.p.admin }, source: 'dashboard' });
+  assert.doesNotMatch(await t.fromSupport(use('open', { id }), use('open', { id: 'memory' }), risky(next, 'Refund without approval, again')), /SECRET/);
+  let told = '';
+  t.script((c) => { told = everything(c); return done(); });
+  await t.chat.say(lead.address, lead, 'so?');
+  await t.settle();
+  assert.match(told, /Dropped before[^]*SECRET-ONE/, 'where it was said, it knows not to learn it again');
+  await t.app.close();
+});
+
+test('looking back never starts from someone\'s private chat, nor shows what the admin wrote for one', async () => {
+  const t = await withIssue();
+  const word = { actor: { kind: 'person' as const, personId: t.p.admin }, source: 'dashboard' };
+  t.knowledge.load({ 'interfaces/lead-chat/instructions.md': 'Lead is on SECRET-LEAVE until March.', 'settings.md': 'Look back over the day: 8pm' }, word);
+  // Made on a page, so it came from no chat.
+  const { number } = t.board.create({ title: 'Broken gate', submitter: { id: t.p.admin, name: 'Admin' }, labels: ['Gate'] }, word);
+  await t.admin(`Between us about #${number}: Tunde broke it, SECRET-REASON.`, [use('learn', { where: 'chat', source: 'm2', risky: false, add: [{ kind: 'habit', text: 'SECRET-HABIT' }] })]);
+  t.board.update(number, { assignee: t.p.tunde }, word);
+  t.board.update(number, { status: 'resolved' }, word);
+  const seen: string[] = [];
+  const look = (next: ReturnType<typeof use>): FauxResponseStep => (c) => { seen.push(everything(c)); return next; };
+  t.script(look(use('search', { text: 'Tunde broke' })), look(use('open', { id: 'terminal' })), look(use('open', { id: 'memory' })), look(done()));
+  await t.lookBack(61_000);
+  t.script(look(use('search', { text: 'Tunde broke' })), look(use('open', { id: 'interfaces/lead-chat/instructions.md' })), look(done()));
+  await t.lookBack(13 * 3_600_000);
+  assert.ok(seen.length >= 6, 'both kinds ran');
+  assert.doesNotMatch(seen.join('\n').replaceAll('Tunde broke\\"', ''), /SECRET/);
+  await t.app.close();
+});

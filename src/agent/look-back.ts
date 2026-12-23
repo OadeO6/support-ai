@@ -8,11 +8,12 @@ import { sameName } from '../shared/names.ts';
 import { shortTime } from '../shared/time.ts';
 import type { Store } from './store.ts';
 import { markedText } from './prompt.ts';
-import { teamPlace } from './places.ts';
+import { personIn, teamPlace } from './places.ts';
+import type { Sight } from './sight.ts';
 import { issueText } from './tools/index.ts';
 import { issueLine, itemLine, messageLine, plain, playbookText, type Looks } from './view.ts';
 
-export type LookBackParts = { project: Project; interfaces: Interfaces; board: Board; knowledge: Knowledge; people: ProjectPeople; store: Store; look: Looks; now: Date };
+export type LookBackParts = { project: Project; interfaces: Interfaces; board: Board; knowledge: Knowledge; people: ProjectPeople; store: Store; look: Looks; now: Date; sightFor: (chat: Interface) => Sight };
 export type Material = { chat: Interface; words: Words; system: string; prompt: string };
 
 const HOW = `You are {botName}, looking back over your team's work to get better at it. Nobody sees this. You can't write in a chat or change the board, only what you remember.
@@ -49,16 +50,9 @@ End with one short note on what you changed and why.`;
 const block = (tag: string, lines: string[]) => (lines.length ? `<${tag}>\n${lines.join('\n')}\n</${tag}>\n` : '');
 const unfinished = (issue: Issue) => issue.status === 'new' || issue.status === 'in_progress';
 
-/**
- * What was said in a private chat is learned there, with the person who said it, or not at all. Looking back tells the team
- * what it learned, so it studies only what was said in groups, and in the chat an issue came from.
- */
-const studied = ({ project, interfaces }: LookBackParts, own?: string) => (interfaceId: string) => interfaceId === own || interfaces.get(project.id, interfaceId)?.kind === 'group';
-
-function shared(parts: LookBackParts) {
-  const { project, interfaces, knowledge, people, look, now } = parts;
-  const open = studied(parts);
-  const chats = interfaces.list(project.id);
+/** Everything both kinds of looking back start from. `sight` is what it may see from `chat`. */
+function shared({ project, interfaces, knowledge, people, look, now }: LookBackParts, sight: Sight) {
+  const chats = interfaces.list(project.id).filter((c) => sight.mayHear(c.id));
   const words = knowledge.words(chats.map((c) => c.slug));
   return {
     words,
@@ -68,23 +62,31 @@ function shared(parts: LookBackParts) {
       + block('people', people.list().map((p) => `${p.name} (${p.id}${p.team ? ', team' : ''}${p.admin ? ', admin' : ''})${p.about ? `: ${p.about}` : ''}`))
       + block('project_memory', knowledge.items('project').map((i) => itemLine(i, look.timeZone)))
       + block('playbooks', knowledge.playbooks().map((p) => `${p.name}: ${plain(p.when, 200)}`))
-      + block('waiting_for_a_yes', knowledge.waiting().filter((i) => open(interfaces.message(project.id, i.source.split('/')[0]!)?.interfaceId ?? '')).map((i) => `${i.place} ${itemLine(i, look.timeZone)}`)),
+      + block('waiting_for_a_yes', sight.waiting().map((i) => `${i.place} ${itemLine(i, look.timeZone)}`)),
   };
 }
 
+/** Where the team is, or any group. Never someone's private chat, because what is learned here is told to the team. */
+const groupOfTeam = ({ project, interfaces, knowledge }: LookBackParts) => {
+  const groups = interfaces.list(project.id).filter((c) => c.kind === 'group');
+  return teamPlace(groups, knowledge) ?? groups[0];
+};
+
 /** The whole story of one issue: its messages in every chat, its log, and earlier issues of the same kind. */
 export function lookBackOnIssue(parts: LookBackParts, number: number): Material | undefined {
-  const { project, interfaces, board, knowledge, people, store, look } = parts;
+  const { project, interfaces, board, knowledge, people, store, look, sightFor } = parts;
   const issue = board.get(number);
-  const chat = interfaces.list(project.id).find((c) => c.id === issue?.interfaceId) ?? interfaces.list(project.id)[0];
+  // One made on a page or by the admin alone came from no chat the team is in.
+  const from = interfaces.list(project.id).find((c) => c.id === issue?.interfaceId && !personIn(c, people)?.admin);
+  const chat = from ?? groupOfTeam(parts);
   if (!issue || !chat) return undefined;
 
   const messages = new Map<string, Message>();
   const add = (m: Message) => { messages.set(m.id, m); };
-  const open = studied(parts, chat.id);
+  const sight = sightFor(chat);
   for (const id of store.messagesOf(project.id, number)) {
-    const message = interfaces.message(project.id, id);
-    if (!message || !open(message.interfaceId)) continue;
+    const message = sight.message(id);
+    if (!message) continue;
     add(message);
     // The next few messages often hold the answer, even when nobody linked them to the issue.
     interfaces.history(project.id, message.interfaceId, { after: id, limit: 3 }).forEach(add);
@@ -93,10 +95,10 @@ export function lookBackOnIssue(parts: LookBackParts, number: number): Material 
   const alike = board.list().filter((i) => i.number !== number && !unfinished(i) && i.labels.some((a) => issue.labels.some((b) => sameName(a, b)))).slice(0, 5);
   const books = knowledge.playbooks().filter((p) => issue.labels.some((label) => sameName(p.name, label)));
   const log = board.log(number).filter((e) => e.action !== 'memory' && e.action !== 'said');
-  const { words, system, basics } = shared(parts);
+  const { words, system, basics } = shared(parts, sight);
   return {
     chat, words, system,
-    prompt: `${basics}${block('playbook_for_this_kind', books.length ? books.map((p) => playbookText(p.name, knowledge, look.timeZone)) : [`There is no playbook for ${issue.labels.length ? issue.labels.map((l) => `"${plain(l, 60)}"`).join(' or ') : 'this kind of issue'} yet.`])}`
+    prompt: `${basics}${block('playbook_for_this_kind', books.length ? books.map((p) => playbookText(p.name, { knowledge, sight, look })) : [`There is no playbook for ${issue.labels.length ? issue.labels.map((l) => `"${plain(l, 60)}"`).join(' or ') : 'this kind of issue'} yet.`])}`
       + block('people_memory', [...new Set([issue.assignee, ...issue.helpers])].flatMap((id) => (id ? knowledge.items(`person:${id}`).map((i) => `${id} ${itemLine(i, look.timeZone)}`) : [])))
       + block('earlier_issues_of_this_kind', alike.map((i) => issueText({ board, knowledge, people, look, interfaces, project: project.id }, i.number)))
       + block('issue', [issueText({ board, knowledge, people, look, interfaces, project: project.id }, number)])
@@ -108,19 +110,19 @@ export function lookBackOnIssue(parts: LookBackParts, number: number): Material 
 
 /** A look over the day, for patterns that no single issue shows, and to tidy up. */
 export function lookBackOnDay(parts: LookBackParts, since: string | null): Material | undefined {
-  const { project, interfaces, board, knowledge, people, store, look } = parts;
+  const { project, interfaces, board, knowledge, people, store, look, sightFor } = parts;
   const chats = interfaces.list(project.id);
-  const chat = teamPlace(chats, knowledge) ?? chats[0];
+  const chat = groupOfTeam(parts);
   if (!chat) return undefined;
-  const open = studied(parts);
-  const runs = store.runsSince(project.id, since ?? '').filter((r) => open(r.interfaceId));
+  const sight = sightFor(chat);
+  const runs = store.runsSince(project.id, since ?? '').filter((r) => sight.mayHear(r.interfaceId));
   const from = since ?? new Date(parts.now.getTime() - 86_400_000).toISOString();
   const issues = board.list().filter((i) => i.updatedAt > from).slice(0, 40);
-  const said = chats.filter((c) => open(c.id)).flatMap((c) => interfaces.history(project.id, c.id, { limit: 150 }).filter((m) => m.at > from && (m.from?.person?.team || m.from === null)).map((m) => `${c.slug} ${messageLine(m, look)}`)).slice(-120);
-  const { words, system, basics } = shared(parts);
+  const said = chats.filter((c) => sight.mayHear(c.id)).flatMap((c) => interfaces.history(project.id, c.id, { limit: 150 }).filter((m) => m.at > from && (m.from?.person?.team || m.from === null)).map((m) => `${c.slug} ${messageLine(m, look)}`)).slice(-120);
+  const { words, system, basics } = shared(parts, sight);
   return {
     chat, words, system,
-    prompt: `${basics}${block('playbooks_in_full', knowledge.playbooks().map((p) => playbookText(p.name, knowledge, look.timeZone)))}`
+    prompt: `${basics}${block('playbooks_in_full', knowledge.playbooks().map((p) => playbookText(p.name, { knowledge, sight, look })))}`
       + block('chat_memory', knowledge.items(`chat:${chat.id}`).map((i) => itemLine(i, look.timeZone)))
       + block('people_memory', people.list().flatMap((p) => knowledge.items(`person:${p.id}`).map((i) => `${p.name} (${p.id}) ${itemLine(i, look.timeZone)}`)))
       + block('issues_today', issues.map((i) => issueLine(i, people)))

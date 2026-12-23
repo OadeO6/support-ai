@@ -2,9 +2,8 @@ import { useRef, type ReactNode } from 'react';
 import { NotSaved } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { useProject } from '@/features/project';
 import { Failed } from '@/lib/api';
-import { useUnsent } from '@/lib/unsent';
+import { useUnsent } from '@/features/unsent';
 import { cn } from '@/lib/utils';
 import { useChange, useFreshIssue } from './data';
 import { readable } from './written';
@@ -29,8 +28,7 @@ const startAtEnd = (box: HTMLTextAreaElement | null) => box?.setSelectionRange(b
  * somebody changed the text meanwhile, theirs is shown above it to bring the two together.
  */
 export function Editable({ number, field, label, text, version, className, children }: Props) {
-  const { id } = useProject();
-  const [writing, setWriting] = useUnsent<{ mine: string; from: string; version: number; theirs?: string } | null>(`${id}/${number}/${field}`, null);
+  const [writing, setWriting] = useUnsent<{ mine: string; from: string; version: number; theirs?: string } | null>(`${number}/${field}`, null);
   /** Pressed just now, and not opened by itself because something wasn't saved. Only then does the box take the cursor. */
   const wrote = useRef(false);
   const change = useChange();

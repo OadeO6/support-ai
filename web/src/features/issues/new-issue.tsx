@@ -6,6 +6,7 @@ import { ChoiceRow } from '@/components/choice-row';
 import { Field, Toggle } from '@/components/form';
 import { Face } from '@/components/person';
 import { PickFiles } from '@/components/pick-files';
+import { PickedFiles } from '@/components/picked-files';
 import { Pop } from '@/components/pop';
 import { SearchMenu } from '@/components/search-menu';
 import { NotSaved } from '@/components/states';
@@ -17,7 +18,7 @@ import { usePhone } from '@/hooks/use-width';
 import type { Who } from '@/lib/api';
 import { say } from '@/lib/say';
 import { cn } from '@/lib/utils';
-import { useUnsent } from '@/lib/unsent';
+import { useUnsent } from '@/features/unsent';
 import { firstName, numberText, sameName } from '@/lib/words';
 import { AssignMenu } from './assign-menu';
 import { useAddFiles, useCreateIssue, useReporters } from './data';
@@ -67,7 +68,7 @@ export function NewIssueBox({ mine = false, onClose }: { mine?: boolean; onClose
   const navigate = useNavigate();
   const phone = usePhone();
   const form = useId();
-  const [issue, setIssue, forget] = useUnsent<Unsent>(`${id}/new`, { title: '', description: '', reporter: { id: me.id, name: me.name }, assignee: mine ? { id: me.id, name: me.name } : null, labels: [], urgent: false, needed: null, files: [] });
+  const [issue, setIssue, forget] = useUnsent<Unsent>(`new`, { title: '', description: '', reporter: { id: me.id, name: me.name }, assignee: mine ? { id: me.id, name: me.name } : null, labels: [], urgent: false, needed: null, files: [] });
   const { title, description, reporter, assignee, labels, urgent, needed, files } = issue;
   const set = (part: Partial<Unsent>) => setIssue((now) => ({ ...now, ...part }));
   const done = () => { forget(); onClose(); };
@@ -92,7 +93,7 @@ export function NewIssueBox({ mine = false, onClose }: { mine?: boolean; onClose
     <>
       <textarea autoFocus required rows={1} maxLength={200} aria-label="Title" placeholder="What is wrong, in a few words" value={title} onChange={(e) => set({ title: e.target.value.replace(/\n/g, ' ') })} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (e.ctrlKey || e.metaKey) save(); } }} className="field-sizing-content w-full shrink-0 resize-none bg-transparent text-title font-semibold outline-none placeholder:text-faint max-md:text-display" />
       <textarea aria-label="Description" placeholder="What the problem is, so that someone who wasn't there understands it" rows={4} maxLength={6000} value={description} onChange={(e) => set({ description: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } }} className="field-sizing-content min-h-24 w-full resize-none bg-transparent text-body outline-none placeholder:text-faint max-md:flex-1 md:max-h-[40dvh]" />
-      {files.length > 0 && <ul className="flex flex-wrap gap-2 text-meta text-muted-foreground">{files.map((file, i) => <li key={`${file.name} ${i}`} className="flex items-center gap-1 rounded-md bg-quiet py-0.5 pr-0.5 pl-2">{file.name}<button type="button" aria-label={`Leave out ${file.name}`} className="flex size-5 items-center justify-center rounded-sm hover:bg-muted max-md:size-9" onClick={() => set({ files: files.filter((f) => f !== file) })}><X className="size-3.5" /></button></li>)}</ul>}
+      <PickedFiles files={files} onChange={(left) => set({ files: left })} />
       {create.error && <NotSaved>{create.error.message}</NotSaved>}
     </>
   );

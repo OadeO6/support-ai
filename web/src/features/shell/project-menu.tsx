@@ -6,7 +6,7 @@ import { Face } from '@/components/person';
 import { Pop } from '@/components/pop';
 import { meQuery, useProject } from '@/features/project';
 import { api, ask } from '@/lib/api';
-import { forgetUnsent } from '@/lib/unsent';
+import { forgetUnsent } from '@/features/unsent';
 import { cn } from '@/lib/utils';
 import { initials } from '@/lib/words';
 

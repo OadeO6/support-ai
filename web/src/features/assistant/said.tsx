@@ -12,7 +12,7 @@ import { fileAddress, useAnswer, useForget, useUndoChange, type Unsent } from '.
 import { count, DraftCard } from './draft';
 import { Words } from './words';
 
-const bubble = 'max-w-[600px] rounded-xl bg-muted px-4 py-2.5 text-body break-words whitespace-pre-wrap max-md:max-w-[82%]';
+const bubble = 'max-w-[min(600px,100%)] rounded-xl bg-muted px-4 py-2.5 text-body wrap-anywhere whitespace-pre-wrap max-md:max-w-[82%]';
 
 function Files({ files }: Pick<Said, 'files'>) {
   const { id } = useProject();
@@ -69,13 +69,14 @@ function ChangedIssue({ changed: { issue, did, entry }, repeated }: { changed: C
   );
 }
 
-function NotedDown({ noted }: { noted: Noted }) {
+function NotedDown({ noted: { id, text, where, now } }: { noted: Noted }) {
   const forget = useForget();
+  const words = lowerFirst(text).replace(/\.$/, '');
   return (
     <div className="flex items-start gap-2.5 rounded-lg bg-quiet px-3 py-2 text-sm">
       <Lightbulb className="mt-0.5 size-4 text-assistant" />
-      <p className={cn('min-w-0 flex-1', noted.undone && 'text-faint')}>{noted.undone ? <>Taken back: <del>{noted.text}</del></> : <>Noted: {lowerFirst(noted.text).replace(/\.$/, '')}. It holds {noted.where}.</>}</p>
-      {!noted.undone && <Button variant="link" size="text" className="mt-px" disabled={forget.isPending} onClick={() => forget.mutate(noted.id)}>Undo</Button>}
+      <p className={cn('min-w-0 flex-1', now !== 'holds' && 'text-faint')}>{now === 'undone' ? <>Taken back: <del>{text}</del></> : now === 'refused' ? <>You said no to this: <del>{text}</del></> : <>Noted: {words}.{now === 'holds' ? ` It holds ${where}.` : now === 'ended' ? ' It has ended.' : ' It was changed since.'}</>}</p>
+      {now === 'holds' && <Button variant="link" size="text" className="mt-px" disabled={forget.isPending} onClick={() => forget.mutate(id)}>Undo</Button>}
     </div>
   );
 }

@@ -67,6 +67,7 @@ export function openStore(db: Db) {
     later: {
       add: (m: Omit<Later, 'id'>) => { db.prepare('INSERT INTO messages_later (project, interfaceId, text, items, due) VALUES (?, ?, ?, ?, ?)').run(m.project, m.interfaceId, m.text, JSON.stringify(m.items), m.due); },
       due: (now: Date): Later[] => (db.prepare('SELECT * FROM messages_later WHERE due <= ? ORDER BY id').all(now.toISOString()) as any[]).map((row) => ({ ...row, items: JSON.parse(row.items) })),
+      again: (id: number, due: Date) => { db.prepare('UPDATE messages_later SET due = ? WHERE id = ?').run(due.toISOString(), id); },
       done: (id: number) => { db.prepare('DELETE FROM messages_later WHERE id = ?').run(id); },
     },
     /** Looking back over finished work: 'issue:42', or 'night'. Kept here so a restart doesn't lose one. */
@@ -84,6 +85,8 @@ export function openStore(db: Db) {
     runs: (project: string, interfaceId?: string, limit = 50): Run[] => (interfaceId === undefined
       ? db.prepare('SELECT * FROM runs WHERE project = ? ORDER BY id DESC LIMIT ?').all(project, limit)
       : db.prepare('SELECT * FROM runs WHERE project = ? AND interfaceId = ? ORDER BY id DESC LIMIT ?').all(project, interfaceId, limit)).map((row: any) => ({ ...row, steps: JSON.parse(row.steps) })),
+    /** Those that ran in a chat at any time between the two, oldest first. */
+    runsBetween: (project: string, interfaceId: string, from: string, to: string): Run[] => (db.prepare('SELECT * FROM runs WHERE project = ? AND interfaceId = ? AND endedAt >= ? AND startedAt <= ? ORDER BY id').all(project, interfaceId, from, to) as any[]).map((row) => ({ ...row, steps: JSON.parse(row.steps) })),
     lookedOver: (project: string, issue: number) => (db.prepare('SELECT at FROM looked_over WHERE project = ? AND issue = ?').get(project, issue) as { at: string } | undefined)?.at,
     markLookedOver: (project: string, issue: number, at: string) => { db.prepare('INSERT INTO looked_over VALUES (?, ?, ?) ON CONFLICT (project, issue) DO UPDATE SET at = excluded.at').run(project, issue, at); },
   };
