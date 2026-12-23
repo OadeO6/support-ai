@@ -2,6 +2,7 @@ import { Paperclip } from 'lucide-react';
 import { useState, type ReactElement } from 'react';
 import { AssistantMark } from '@/components/marks';
 import { Face } from '@/components/person';
+import { PickFiles } from '@/components/pick-files';
 import { NotSaved } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -11,7 +12,6 @@ import type { Activity as Entry, FullIssue } from '@/lib/api';
 import { moment } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { firstName } from '@/lib/words';
-import { PickFiles } from './attachments';
 import { useAddFiles, useAddNote, useUndo } from './data';
 import { SectionHead } from './section-head';
 

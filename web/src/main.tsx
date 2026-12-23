@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
 import { Toaster } from '@/components/ui/sonner';
+import { AssistantPage } from '@/features/assistant/assistant-page';
 import { Join } from '@/features/entry/join';
 import { Projects } from '@/features/entry/projects';
 import { SignIn } from '@/features/entry/sign-in';
@@ -22,7 +23,7 @@ const router = createBrowserRouter([
   { path: '/', element: <Projects /> },
   { path: '/sign-in', element: <SignIn /> },
   { path: '/join/:token', element: <Join /> },
-  { path: '/p/:project', element: <Shell />, children: [{ index: true, element: <IssuesPage /> }, { path: 'issues/:number', element: <IssuePage /> }] },
+  { path: '/p/:project', element: <Shell />, children: [{ index: true, element: <IssuesPage /> }, { path: 'issues/:number', element: <IssuePage /> }, { path: 'assistant', element: <AssistantPage /> }] },
   { path: '*', element: <Navigate to="/" replace /> },
 ]);
 

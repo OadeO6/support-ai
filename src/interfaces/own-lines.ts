@@ -1,3 +1,4 @@
+import { realClock, type Clock } from '../shared/time.ts';
 import type { Adapter, Incoming, IncomingFile } from './api.ts';
 
 /** The admin's own lines to the bot, by the adapter they use. Every project has both from the start, and each is a conversation of its own. */
@@ -7,7 +8,7 @@ export type OwnLine = keyof typeof OWN_LINES;
 export const lineAddress = (project: string) => `owner-${project}`;
 
 /** To the rest of the application it is a private chat like any other. */
-export function openLine(line: OwnLine) {
+export function openLine(line: OwnLine, clock: Clock = realClock) {
   let receive: (event: Incoming) => Promise<void> = async () => {};
   const watching = new Map<string, Set<(text: string) => void>>();
   const id = () => `${Date.now()}-${crypto.randomUUID()}`;
@@ -29,6 +30,6 @@ export function openLine(line: OwnLine) {
       return () => { watchers.delete(show); };
     },
     say: (project: string, name: string, text: string, files: IncomingFile[] = []) =>
-      receive({ type: 'message', chat: lineAddress(project), from: { address: lineAddress(project), name }, id: id(), text, at: new Date().toISOString(), files }),
+      receive({ type: 'message', chat: lineAddress(project), from: { address: lineAddress(project), name }, id: id(), text, at: clock.now().toISOString(), files }),
   };
 }

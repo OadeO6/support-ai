@@ -1,5 +1,6 @@
 import { File, FileText, Image, Mic, type LucideIcon } from 'lucide-react';
-import { cloneElement, useRef, type ReactElement, type ReactNode } from 'react';
+import type { ReactElement } from 'react';
+import { PickFiles } from '@/components/pick-files';
 import { useProject } from '@/features/project';
 import type { FileShown, FullIssue } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -9,17 +10,6 @@ import { SectionHead } from './section-head';
 const kind = (mime: string): { icon: LucideIcon; unread: string | null } => (mime.startsWith('image/') ? { icon: Image, unread: null } : mime.startsWith('audio/') ? { icon: Mic, unread: 'Not listened to by the assistant' } : mime === 'application/pdf' || mime.startsWith('text/') ? { icon: FileText, unread: null } : { icon: File, unread: null });
 /** A voice note's own name is only a long number. */
 const nameOf = (file: FileShown) => (file.mime.startsWith('audio/') ? 'Voice note' : file.name);
-
-/** A button that asks for files. The browser's own field for that can't be made to look like the rest. */
-export function PickFiles({ trigger, onPick }: { trigger: ReactElement<{ onClick?: () => void }>; onPick: (files: File[]) => void }): ReactNode {
-  const input = useRef<HTMLInputElement>(null);
-  return (
-    <>
-      <input ref={input} type="file" multiple hidden onChange={(event) => { const files = [...event.target.files ?? []]; event.target.value = ''; if (files.length) onPick(files); }} />
-      {cloneElement(trigger, { onClick: () => input.current?.click() })}
-    </>
-  );
-}
 
 export function Attachments({ issue, narrow }: { issue: FullIssue; narrow: boolean }) {
   const { id } = useProject();

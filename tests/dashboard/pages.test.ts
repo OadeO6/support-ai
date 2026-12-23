@@ -209,6 +209,47 @@ describe('the pages', { skip, concurrency: 3 }, () => {
     assert.deepEqual([made!.assignee, made!.urgent, made!.waiting.map((w) => w.what)], [t.team.Ngozi, true, ['Which room is free']]);
   });
 
+  test('talking with the assistant: sending, taking back what it noted, a message that could not be sent, and the draft', async (test) => {
+    const t = await open(test, '/assistant');
+    const { page } = t;
+    const knowledge = t.app.knowledge(t.project);
+    const box = page.getByRole('textbox', { name: 'Message to the assistant' });
+    await page.getByText('Noted: look at pictures and files').waitFor();
+    await page.getByText('Noted: look at pictures').locator('..').getByRole('button', { name: 'Undo' }).click();
+    await page.getByText('Taken back:').waitFor();
+    assert.deepEqual(knowledge.items('project'), []);
+
+    await page.route('**/assistant', (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()));
+    await box.fill('Who has the most open issues?');
+    await page.keyboard.press('Enter');
+    await page.getByText('Not sent.').waitFor();
+    assert.equal(await box.inputValue(), '');
+    await page.unroute('**/assistant');
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByText('Not sent.').waitFor({ state: 'detached' });
+    const web = t.app.interfaces.list(t.project).find((c) => c.adapter === 'web')!;
+    assert.equal(t.app.interfaces.history(t.project, web.id, { limit: 1 })[0]!.text, 'Who has the most open issues?');
+    await t.app.interfaces.send(t.project, web.id, { text: 'Tunde, with three. See #8.' });
+    await page.getByRole('link', { name: '#008', exact: true }).last().waitFor();
+
+    const draft = page.getByRole('region', { name: 'Draft', exact: true });
+    await draft.getByRole('region', { name: 'Support group, rule set' }).getByRole('button', { name: 'Leave out' }).click();
+    await draft.getByRole('heading', { name: 'Draft, 1 change' }).waitFor();
+    await draft.getByRole('button', { name: 'Discard' }).click();
+    await draft.getByRole('button', { name: 'Keep it' }).click();
+    await draft.getByRole('button', { name: 'Accept' }).click();
+    await page.getByText('Accepted. It works this way from now on.').waitFor();
+    assert.match(knowledge.read('interfaces/support-group/instructions.md')!, /or Tunde between 22:00 and 7:00/);
+    assert.equal(knowledge.read('interfaces/support-group/rules.md'), undefined);
+  });
+
+  test('the assistant belongs to the admin: a team member has no such page and no bar for it', async (test) => {
+    const { page } = await open(test, '/assistant', { who: 'tunde', phone: true });
+    await page.getByRole('heading', { name: 'Stuck at the gate' }).waitFor();
+    assert.doesNotMatch(page.url(), /assistant/);
+    assert.equal(await page.getByRole('navigation', { name: 'Pages' }).count(), 0);
+  });
+
   test('joining with a link, signing out, and signing in again', async (test) => {
     const t = await open(test);
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });

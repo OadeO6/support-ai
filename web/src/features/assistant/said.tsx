@@ -1,0 +1,100 @@
+import { Check, ChevronRight, FileText, Lightbulb, TriangleAlert } from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { AssistantMark, StatusMark } from '@/components/marks';
+import { FaceOf } from '@/components/person';
+import { Button } from '@/components/ui/button';
+import { useProject } from '@/features/project';
+import type { Changed, Noted, Said } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import { listed, lowerFirst, numberText } from '@/lib/words';
+import { fileAddress, useAnswer, useForget, useUndoChange, type Unsent } from './data';
+import { DraftCard } from './draft';
+import { Words } from './words';
+
+const bubble = 'max-w-[600px] rounded-xl bg-muted px-4 py-2.5 text-body break-words whitespace-pre-wrap max-md:max-w-[82%]';
+
+function Files({ files }: Pick<Said, 'files'>) {
+  const { id } = useProject();
+  return files.length === 0 ? null : <ul className="flex flex-wrap gap-2 text-meta">{files.map((f) => <li key={f.id}><a href={fileAddress(id, f.id)} target="_blank" rel="noreferrer" className="flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 hover:bg-quiet max-md:min-h-11"><FileText className="size-3.5 text-muted-foreground" />{f.name}</a></li>)}</ul>;
+}
+
+export const Mine = ({ said }: { said: Said }) => <div className="flex flex-col items-end gap-2">{said.text && <p className={bubble}>{said.text}</p>}<Files files={said.files} /></div>;
+
+/** On its way, or not sent. The words stay either way. */
+export const Waiting = ({ message, again, drop }: { message: Unsent; again: () => void; drop: () => void }) => (
+  <div className="flex flex-col items-end gap-1.5">
+    <p className={cn(bubble, message.problem === null && 'opacity-60')}>{message.text || message.files.map((f) => f.name).join(', ')}</p>
+    {message.problem !== null && (
+      <div role="alert" className="flex flex-wrap items-center justify-end gap-x-3 text-meta text-destructive"><span className="flex items-center gap-1.5"><TriangleAlert className="size-3.5" />Not sent. {message.problem}</span>
+        <Button variant="link" size="text" className="text-foreground" onClick={again}>Try again</Button><Button variant="link" size="text" onClick={drop}>Take it back</Button></div>
+    )}
+  </div>
+);
+
+/** What it looked at before it answered. Two things in a line, and all of them when it is pressed. */
+function Looked({ at }: { at: string[] }) {
+  const [open, setOpen] = useState(false);
+  if (at.length === 0) return null;
+  const [first, ...rest] = at as [string, ...string[]];
+  const more = at.length - 2;
+  return (
+    <div className="text-meta text-faint">
+      {more <= 0 ? <p>{listed([first, ...rest.map(lowerFirst)])}</p> : (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-1 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 max-md:min-h-11">
+          {first}, {lowerFirst(rest[0]!)} and {more} more<ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
+        </button>
+      )}
+      {open && <ul className="mt-1 flex flex-col gap-0.5">{at.slice(2).map((what) => <li key={what}>{what}</li>)}</ul>}
+    </div>
+  );
+}
+
+/** Something it changed on the board, on someone's word. The issue is shown as it is now. */
+function ChangedIssue({ changed: { issue, did, entry }, repeated }: { changed: Changed; /** The same issue stands above already. */ repeated: boolean }) {
+  const { id } = useProject();
+  const undo = useUndoChange();
+  return (
+    <div className="flex flex-col gap-2">
+      {!repeated && (
+        <Link to={`/p/${id}/issues/${issue.number}`} className="flex min-h-9 items-center gap-2.5 rounded-lg border px-3 py-1.5 text-sm outline-none hover:bg-quiet focus-visible:ring-2 focus-visible:ring-ring/60 max-md:min-h-12">
+          <StatusMark status={issue.status} /><span className="text-meta text-faint">{numberText(issue.number)}</span><span className="min-w-0 flex-1 truncate font-medium">{issue.title}</span><FaceOf who={issue.assignee} size="small" />
+        </Link>
+      )}
+      <p className="flex items-baseline justify-between gap-3 text-meta text-muted-foreground"><span>{did[0]!.toUpperCase()}{did.slice(1)}</span>
+        {entry !== null && <Button variant="link" size="text" disabled={undo.isPending} onClick={() => undo.mutate({ issue: issue.number, entry })}>Undo</Button>}</p>
+    </div>
+  );
+}
+
+function NotedDown({ noted }: { noted: Noted }) {
+  const forget = useForget();
+  return (
+    <div className="flex items-start gap-2.5 rounded-lg bg-quiet px-3 py-2 text-sm">
+      <Lightbulb className="mt-0.5 size-4 text-assistant" />
+      <p className={cn('min-w-0 flex-1', noted.undone && 'text-faint')}>{noted.undone ? <>Taken back: <del>{noted.text}</del></> : <>Noted: {lowerFirst(noted.text).replace(/\.$/, '')}. It holds {noted.where}.</>}</p>
+      {!noted.undone && <Button variant="link" size="text" className="mt-px" disabled={forget.isPending} onClick={() => forget.mutate(noted.id)}>Undo</Button>}
+    </div>
+  );
+}
+
+const CHOICES = ['Work out a change', 'Leave it as it is'];
+/** One message of the assistant's, with what it did around it. `next` is what the admin wrote after it, if anything. */
+export function Theirs({ said, next, follows, onSay, onReview }: { said: Said; next: string | null; /** Comes right after another of its messages. */ follows: boolean; onSay: (text: string) => void; onReview: () => void }) {
+  const answer = useAnswer();
+  const chosen = next !== null && CHOICES.includes(next) ? next : null;
+  return (
+    <div className={cn('relative flex flex-col gap-3 md:pl-8', follows && '-mt-3')}>
+      {(!follows || said.looked.length > 0) && <div className={cn('flex items-center gap-2.5', said.looked.length === 0 && 'md:-mb-3')}>{!follows && <AssistantMark className="size-5 md:absolute md:top-0.5 md:left-0" />}<Looked at={said.looked} /></div>}
+      {said.draft === 'now' ? <DraftCard onReview={onReview} /> : said.draft === 'before' ? (
+        <details className="text-sm text-muted-foreground"><summary className="w-fit cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60">Showed the draft as it was then</summary><div className="mt-3 border-l-2 pl-4"><Words text={said.text} quotes={[]} /></div></details>
+      ) : <Words text={said.text} quotes={said.quotes} />}
+      <Files files={said.files} />
+      {said.changed.map((c, i) => <ChangedIssue key={`${c.issue.number} ${c.did}`} changed={c} repeated={said.changed.slice(0, i).some((other) => other.issue.number === c.issue.number)} />)}
+      {said.noted.map((n) => <NotedDown key={n.id} noted={n} />)}
+      {said.asks && <div className="flex gap-2">{[true, false].map((yes) => <Button key={String(yes)} variant={yes ? 'default' : 'outline'} disabled={answer.isPending} onClick={() => answer.mutate({ item: said.asks!.id, yes })}>{yes ? 'Yes' : 'No'}</Button>)}</div>}
+      {said.quotes.length > 0 && (next === null ? <div className="flex flex-wrap gap-2">{CHOICES.map((c, i) => <Button key={c} variant={i === 0 ? 'default' : 'outline'} onClick={() => onSay(c)}>{c}</Button>)}</div>
+        : chosen && <p className="flex items-center gap-1.5 text-meta text-faint"><Check className="size-3.5" />You chose to {lowerFirst(chosen)}</p>)}
+    </div>
+  );
+}

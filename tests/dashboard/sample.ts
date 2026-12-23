@@ -3,6 +3,7 @@
 import { serve } from '@hono/node-server';
 import { createModels, fauxProvider } from '@earendil-works/pi-ai';
 import { openApp } from '../../src/app.ts';
+import { openStore, type Run } from '../../src/agent/store.ts';
 import { waitKey } from '../../src/board/index.ts';
 import { createDashboard } from '../../src/dashboard/index.ts';
 import type { Change } from '../../src/shared/change.ts';
@@ -56,6 +57,47 @@ export async function sample(kind: 'usual' | 'busy' | 'empty' = 'usual') {
   const detail = (what: string) => ({ kind: 'detail' as const, what });
   const approval = (who = 'Musa') => ({ kind: 'approval' as const, what: 'Approval', who: team[who]! });
 
+  /** What the admin and the assistant said on the web, with what it did, as if an AI had done it. */
+  const conversation = async () => {
+    const web = app.interfaces.list(project).find((c) => c.adapter === 'web')!;
+    const knowledge = app.knowledge(project);
+    const store = openStore(app.db);
+    const last = () => app.interfaces.history(project, web.id, { limit: 1 })[0]!.id;
+    const asks = async (text: string) => { await app.web.say(project, 'Bola', text); return { actor: { kind: 'bot' }, source: last(), onWordOf: team.Bola! } as Change; };
+    const answers = async (text: string, steps: Run['steps'] = [], tool = 'send_message') => {
+      const startedAt = clock.now().toISOString();
+      time += 20_000;
+      const { id } = await app.interfaces.send(project, web.id, { text });
+      store.addRun({ project, interfaceId: web.id, startedAt, endedAt: clock.now().toISOString(), model: null, saw: '', note: '', error: null, tokensIn: 0, tokensOut: 0, cost: 0, steps: [...steps, { tool, args: { text }, result: `Sent as ${id}.`, refused: false }] });
+      return id;
+    };
+    const step = (tool: string, args: object, more: Partial<Run['steps'][number]> = {}) => ({ tool, args, result: '', refused: false, ...more });
+    const words = 'If you have what we need, give the team about a minute. Often someone just picks it up. If nobody does, tag Ngozi under the person\'s message and ask who should take it.';
+    knowledge.write('interfaces/support-group/instructions.md', `People write here when something about their place at the camp is wrong.\n\n${words}`, by('Bola'));
+
+    ago(1 * DAY);
+    const pictures = await asks('In the support group you asked Yusuf for the receipt, but it was already there.');
+    const { added } = knowledge.remember('project', { add: [{ kind: 'rule', text: 'Look at pictures and files before asking for something' }] }, pictures);
+    await answers('You\'re right. It came at 14:02 as a forwarded picture with no words, and I only looked at the text. That was my mistake, nothing in your instructions caused it.', [step('open', { id: 'support-group' }), step('open', { id: '#7' }), step('learn', { source: pictures.source }, { made: { learned: [added[0]!.id] } })]);
+    ago(3 * HOUR);
+    await asks('Why did you keep tagging Ngozi last night? She was asleep, and someone was stuck at the gate for hours.');
+    await answers(`I tagged Ngozi at 23:14, 23:44, 00:50 and 02:20, and nobody answered until 06:40. The first time, your instructions for the Support group told me to. These are the words:\n\n> ${words}\n\nAsking three more times was my own decision. Your words say neither how often, nor what to do when Ngozi is away. Shall we change them?`, [step('open', { id: 'support-group' }), step('my_records', { chat: 'support-group' }), step('open', { id: '#15' })]);
+    time += 2 * MINUTE;
+    await asks('Work out a change');
+    await answers('What should happen after 22:00, and how often may I ask?');
+    time += MINUTE;
+    await asks('Yes. Tunde is on duty after 10. Only if someone is really stuck, the rest can wait till morning.');
+    await answers('Then I ask Tunde at night, twice at most. Everyone else waits until 7 and is told so. I added one rule as well, so nobody who is locked out is left without an answer.', [step('draft_instructions', {})]);
+    knowledge.saveDraft({
+      docs: {
+        'interfaces/support-group/instructions.md': `People write here when something about their place at the camp is wrong.\n\n${words.replace('tag Ngozi', 'tag Ngozi, or Tunde between 22:00 and 7:00,')} Ask once more after 30 minutes, then leave it until somebody answers. At night, do this only when the person can't get in or has nowhere to sleep. Tell anyone else kindly that the team is back at 7:00.`,
+        'interfaces/support-group/rules.md': '- Never leave someone who is locked out without an answer, at any hour.',
+      },
+      assumed: ['"Stuck" means the person can\'t get in, or has nowhere to sleep that night.', 'Somebody locked out gets an answer even when nobody can help yet. That became the new rule.', 'Asking twice, 30 minutes apart, is enough.'],
+    });
+    knowledge.draftShown(await answers('The draft', [], 'show_draft'), knowledge.draft()!.stamp);
+  };
+
   // Finished ones first, so the open ones have the highest numbers.
   const finished: [number, string, string, string][] = [[9, 'Kola Adu', 'Payment under another name', 'Femi'], [5, 'Samuel Etim', 'Two tickets for one person', 'Tunde'], [1.4, 'Ruth Okeke', "Can't find the payment page", 'Bola'], [1.2, 'Ibrahim Lawan', 'Ticket shows the wrong dates', 'Femi'], [0.05, 'Sade Bakare', 'Lost camp ID at breakfast', 'Ngozi']];
   for (const [days, name, title, who] of finished) { const n = await report((days + 1) * DAY, name, title, { assignee: who, labels: [title.includes('ayment') ? 'Payment' : 'Camp ID'] }); ago(days * DAY); board.update(n, { status: 'resolved', resolution: 'Sorted at the desk' }, by(who)); }
@@ -88,6 +130,7 @@ export async function sample(kind: 'usual' | 'busy' | 'empty' = 'usual') {
   await report(1 * DAY + 3 * HOUR, 'Emeka Udo', 'Moved to another room, but the ticket still shows the old one', { labels: ['Room'], waiting: [detail('New room number')] });
   await report(2 * HOUR, 'Halima Sani', 'Paid for two people under one name', { labels: ['Payment', 'Name'], waiting: [{ kind: 'other', what: 'May two people share one payment?', who: team.Bola! }] });
   await report(18 * MINUTE, 'Grace Effiong', 'Stuck at the gate without a camp ID', { labels: ['Camp ID'], urgent: true });
+  await conversation();
   if (kind === 'busy') {
     const names = Object.keys(team);
     const labels = ['Payment', 'Room', 'Transport', 'Food', 'Name', 'Sign-in'];

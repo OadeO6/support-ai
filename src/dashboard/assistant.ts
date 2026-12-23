@@ -26,7 +26,7 @@ export type Said = {
   asks: { id: string } | null;
   /** The admin's own words that it quotes, and where they are. */
   quotes: { text: string; where: string }[];
-  /** This message showed the draft: as it is now, or an earlier one. */
+  /** This message showed the draft. The last one that did holds the draft as it is now, the others what it was. */
   draft: 'now' | 'before' | null;
 };
 export type DraftShown = { stamp: string; changes: (TextChange & { title: string })[]; assumed: string[]; clashes: { title: string; hand: string[]; draft: string[] }[] };
@@ -77,13 +77,13 @@ function conversation(app: App, project: Project) {
       if (older) messages.shift();
       const words = knowledge.words();
       const known = [...words.paragraphs, ...words.rules].map((w) => ({ text: plainly(w.text), where: docTitle(w.path, nameOf).replace(': ', ', ') }));
-      const shownIn = knowledge.draft()?.shownIn;
       /** Each message it sent, with the run that sent it. What came before goes above the first, and what came of it below the last. */
       const sent = new Map<string, { run: Run; first: boolean; last: boolean; drafted: boolean }>();
       for (const run of app.engine.runs(project.id, chat.id, 100)) {
         const sends = run.steps.flatMap((s) => { const id = ['send_message', 'show_draft'].includes(s.tool) && !s.refused ? s.result.match(/^Sent as (m\d+)/)?.[1] : undefined; return id ? [{ id, drafted: s.tool === 'show_draft' }] : []; });
         sends.forEach(({ id, drafted }, i) => sent.set(id, { run, drafted, first: i === 0, last: i === sends.length - 1 }));
       }
+      const lastShown = Object.keys(knowledge.draft()?.docs ?? {}).length > 0 ? [...sent].filter(([, by]) => by.drafted).map(([id]) => id).sort((a, b) => Number(b.slice(1)) - Number(a.slice(1)))[0] : undefined;
       return { older, messages: messages.map((m: Message): Said => {
         const by = sent.get(m.id);
         const items = app.engine.learnedIn(project.id, m.id);
@@ -93,7 +93,7 @@ function conversation(app: App, project: Project) {
           id: m.id, at: m.at, mine: m.from !== null, text: m.text.replace(/@([pc]\d+)/g, (_, id: string) => show.who(id).name), files: m.files.map(({ id, name, mime }) => ({ id, name, mime })),
           looked: by?.first ? lookedAt(by.run.steps.filter((s) => !s.refused), names) : [], changed: by?.last ? changed(by.run) : [], noted: [...new Set(learned)].flatMap(noted),
           asks: waiting ? { id: waiting } : null, quotes: m.from ? [] : quotesIn(m.text).flatMap((text) => known.find((w) => w.text === text || (text.length > 30 && w.text.includes(text))) ?? []),
-          draft: by?.drafted ? (m.id === shownIn ? 'now' : 'before') : null,
+          draft: by?.drafted ? (m.id === lastShown ? 'now' : 'before') : null,
         };
       }) };
     },

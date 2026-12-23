@@ -8,7 +8,7 @@ export const meQuery = queryOptions({ queryKey: ['me'], queryFn: () => ask(api.m
 const projectQuery = (project: string) => queryOptions({ queryKey: ['project', project, 'about'], queryFn: () => ask(api.projects[':project'].$get({ param: { project } })) });
 
 type Project = Awaited<ReturnType<NonNullable<ReturnType<typeof projectQuery>['queryFn']>>>;
-type Value = { id: string; name: string; botName: string; me: Project['me']; /** The project's own, or undefined for the browser's. */ timeZone: string | undefined; draft: boolean; /** False while the server can't be reached. */ connected: boolean };
+type Value = { id: string; name: string; botName: string; me: Project['me']; /** The project's own, or undefined for the browser's. */ timeZone: string | undefined; /** How many changes the draft of the instructions holds. Only the admin is told. */ draft: number; /** False while the server can't be reached. */ connected: boolean };
 const Context = createContext<Value | null>(null);
 export function useProject(): Value {
   const project = use(Context);
@@ -39,6 +39,11 @@ function useChanges(project: string): boolean {
       source.addEventListener('issues', (event) => {
         void client.invalidateQueries({ queryKey: ['project', project, 'board'] });
         for (const number of JSON.parse(event.data) as number[]) void client.invalidateQueries({ queryKey: ['project', project, 'issue', number] });
+      });
+      source.addEventListener('assistant', () => {
+        void client.invalidateQueries({ queryKey: ['project', project, 'assistant'] });
+        // It may have written or changed the draft, which the page counts.
+        void client.invalidateQueries({ queryKey: ['project', project, 'about'] });
       });
       source.addEventListener('error', () => { lost = true; setConnected(false); });
     };

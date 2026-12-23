@@ -39,7 +39,7 @@ export function Box({ title, heading = 'normal', open, onClose, className, child
 }
 
 /** Something longer to write on a phone. It takes the whole screen with its button at the top, because the keyboard covers the lower half. */
-export function FullPage({ title, action, onClose, children }: { title: string; action: ReactNode; onClose: () => void; children: ReactNode }) {
+export function FullPage({ title, action, footer, onClose, children }: { title: string; action?: ReactNode; /** Stays at the bottom while the rest is scrolled. */ footer?: ReactNode; onClose: () => void; children: ReactNode }) {
   const opener = useOpener();
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
@@ -50,6 +50,7 @@ export function FullPage({ title, action, onClose, children }: { title: string; 
           {action}
         </header>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">{children}</div>
+        {footer && <footer className="border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</footer>}
       </DialogContent>
     </Dialog>
   );

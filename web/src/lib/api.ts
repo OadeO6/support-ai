@@ -1,7 +1,7 @@
 import { hc, type ClientResponse } from 'hono/client';
 import type { Api } from '../../../src/dashboard/index.ts';
 
-export type { Activity, Card, Choice, DetailShown, FileShown, FullIssue, IssueLink, Related, WaitShown, Who } from '../../../src/dashboard/index.ts';
+export type { Activity, Card, Changed, Choice, DetailShown, DraftShown, FileShown, FullIssue, IssueLink, Noted, Related, Said, WaitShown, Who } from '../../../src/dashboard/index.ts';
 
 /** Every address of the server with what it takes and gives. The types come from the server's own code, so the two can't drift apart. */
 export const api = hc<Api>('/api');

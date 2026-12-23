@@ -41,7 +41,7 @@ export function openApp({ dataFolder, models, modelOrder, aiTurn, clock = realCl
   const projects = openProjects(db, { hasInterface: (id) => interfaces.list(id).some((c) => !c.builtIn), created: (id) => { interfaces.addOwnLines(id); } });
   const files = dataFolder ? diskStore(join(dataFolder, 'files')) : memoryStore();
   interfaces = openInterfaces(db, { projects, files, clock });
-  const [terminal, web] = [openLine('terminal'), openLine('web')];
+  const [terminal, web] = [openLine('terminal', clock), openLine('web', clock)];
   for (const line of [terminal, web]) void interfaces.addAdapter(line.adapter);
   // A project from before there was a web line gets one.
   for (const project of projects.list()) interfaces.addOwnLines(project.id);

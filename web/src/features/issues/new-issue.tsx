@@ -5,6 +5,7 @@ import { Box, FullPage } from '@/components/box';
 import { ChoiceRow } from '@/components/choice-row';
 import { Field, Toggle } from '@/components/form';
 import { Face } from '@/components/person';
+import { PickFiles } from '@/components/pick-files';
 import { Pop } from '@/components/pop';
 import { SearchMenu } from '@/components/search-menu';
 import { NotSaved } from '@/components/states';
@@ -18,7 +19,6 @@ import { say } from '@/lib/say';
 import { cn } from '@/lib/utils';
 import { firstName, numberText } from '@/lib/words';
 import { AssignMenu } from './assign-menu';
-import { PickFiles } from './attachments';
 import { useAddFiles, useCreateIssue, useReporters } from './data';
 import { LabelMenu } from './label-menu';
 
