@@ -27,6 +27,7 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 ## Answered
 
 - **Related issues** come from the assistant's memory, with one line saying why. A link is just there. The team can add or remove one, and nothing has to be confirmed.
+- **A shared cause** is asked as Yes or No before linking, because the assistant then stops asking each person. Similar issues need no question. Drawn in frame 34.
 - **Undo and telling people:** the assistant waits until the ten seconds are over.
 - **Several approvals** can be open at once. "Mark approved" and "Clear" belong to one of them.
 
@@ -35,7 +36,6 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 
 ## Found, for later
 
-- A shared cause (twenty people, one fault) is different from a similar issue: the docs say the assistant asks the team before linking. No drawing shows that question yet
 - Choosing lessons when a project starts from another one.
 
 ## Mistakes not to repeat
