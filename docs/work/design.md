@@ -8,15 +8,16 @@ Updated 2026-12-23. Drawings are in the owner's [Figma file](https://www.figma.c
 |---|---|
 | Issues, computer and phone (frames 1 to 6, 12 to 26, 38) | Drawn. Checked against the code. Reviewed: 19 findings, 17 fixed, 2 decided differently (see below). The reviewer is checking the fixes |
 | Getting in: sign in, joining by link, projects (27 to 33, 37) | The same |
-| Assistant, computer and phone (7, 34 to 36) | Drawn. Not reviewed yet |
-| Interfaces and instructions, computer (8 to 11) | Drawn. Checked against the code. No phone version |
+| Assistant, computer and phone (7, 34 to 36) | Drawn. With the reviewer |
+| Interfaces and instructions, computer and phone (8 to 11, 40 to 42, 48 to 52) | Drawn. 40 to 52 not checked against the code or reviewed |
+| Learned, People, Settings, computer and phone (43 to 47, 53 to 55) | Drawn. Not checked against the code or reviewed |
 
 ## Next
 
-1. Interfaces and one interface, on a phone
-2. The project's Instructions page
-3. Adding an interface
-4. Learned, People, Settings ("A wait is late after: 3 days")
+1. What the reviewer says about the fixes, then show the owner Issues and getting in
+2. The code check and a review of frames 40 to 55
+3. Compare the built pages with the drawings, at 1440 and 390 wide
+4. Loading and failing for the pages after Issues, using the same parts
 
 ## Open questions
 
