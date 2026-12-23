@@ -4,3 +4,4 @@ data/
 .env
 projects/*/people.json
 projects/*/interfaces.json
+web/dist/

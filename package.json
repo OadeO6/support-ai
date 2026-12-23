@@ -25,13 +25,16 @@
     "better-sqlite3": "13.2.0",
     "commander": "15.1.0",
     "hono": "5.0.5",
-    "htmx.org": "2.0.11",
     "unpdf": "3.1.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "9.6.0",
     "@types/node": "24.19.5",
     "@xterm/headless": "5.5.0",
+    "playwright-core": "1.66.1",
     "typescript": "7.1.2"
-  }
+  },
+  "workspaces": [
+    "web"
+  ]
 }

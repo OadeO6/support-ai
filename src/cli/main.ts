@@ -32,6 +32,16 @@ program.command('chat').usage('[project] ["question"]').argument('[words...]').d
     else await openChat({ ...(project && { project }) });
   });
 
+program.command('web').description('open the pages in a browser, with the bot running')
+  .option('--port <number>', 'where to find them', '4747').option('--host <address>', 'who can reach them: this computer only, unless you change it', '127.0.0.1')
+  .option('--link', 'print a new link for the owner, such as for a forgotten password')
+  .addHelpText('after', examples(['support web', 'start the pages and the bot'], ['support web --link', 'and print a link to set a new password']))
+  .action(async (options: { port: string; host: string; link?: boolean }) => {
+    const port = Number(options.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`"${options.port}" is not a port. Use a number such as 4747.`);
+    await (await import('./web.ts')).openWeb({ port, host: options.host, link: options.link === true });
+  });
+
 program.commandsGroup('Projects:');
 const projects = program.command('projects').description('see, make and choose projects').helpCommand(false)
   .addHelpText('after', examples(['support projects', 'list them'], ['support projects new Conference', 'make one and open it'], ['support projects default Camp', 'open Camp first from now on']))

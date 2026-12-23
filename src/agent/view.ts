@@ -1,5 +1,5 @@
 // Turns stored records into the short text the AI reads.
-import { readable, waitName, type Detail, type Issue, type IssueFile, type LogEntry, type Wait } from '../board/index.ts';
+import { readable, type Detail, type Issue, type IssueFile, type LogEntry, type Wait } from '../board/index.ts';
 import type { Contact, Message } from '../interfaces/index.ts';
 import type { Pdf } from '../media/index.ts';
 import { docTitle, type Knowledge, type MemoryItem, type Place, type Words } from '../knowledge/index.ts';

@@ -4,9 +4,8 @@ import { blocks } from '../shared/blocks.ts';
 import { kept } from '../shared/diff.ts';
 import { sameName, slugOf } from '../shared/names.ts';
 import type { Detail, Issue, Wait, Written } from './api.ts';
+import { isTick, TICK } from './written.ts';
 
-const TICK = /^\s*[-*] \[( |x|X)\]\s+/;
-const isTick = (text: string) => TICK.test(text);
 /** Ticking someone off a list isn't rewriting it. */
 const plainly = (text: string) => (isTick(text) ? `- ${text.replace(TICK, '')}` : text).replace(/\s+/g, ' ').trim();
 
@@ -20,9 +19,6 @@ const unitsOf = (text: string): string[] => blocks(text).flatMap((block) => {
   return units;
 }).map((unit) => unit.trimEnd()).filter(Boolean);
 
-/** The description as one text. */
-export const readable = (written: Written[]) => written.map(({ text }, i) => (i === 0 ? '' : isTick(text) && isTick(written[i - 1]!.text) ? '\n' : '\n\n') + text).join('');
-
 /** The description after someone wrote it again. What stayed keeps its writer, and the bot must leave people's words in place. */
 export function rewritten(before: Written[], text: string, by: string | null, nameOf: (person: string) => string): Written[] {
   const units = unitsOf(text);
@@ -35,7 +31,7 @@ export function rewritten(before: Written[], text: string, by: string | null, na
     const old = before[where.indexOf(i)];
     if (!old) return { text: unit, by };
     // The bot may give a paragraph back with other spacing. Only a tick it set counts, and the rest stays as it was written.
-    const tick = unit.match(TICK)?.[1];
+    const tick = unit.match(TICK)?.[2];
     return { text: by !== null ? unit : tick === undefined ? old.text : old.text.replace(/\[( |x|X)\]/, `[${tick}]`), by: old.by };
   });
 }

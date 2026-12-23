@@ -70,3 +70,20 @@ Updated 2026-12-23. Code and documents. The plan for the whole product is in [to
 ## Done
 
 - 2026-12-23: instructions as plain text, issues for any business (e5a145e, ae58fcc)
+
+## Where the Issues pages stand (2026-12-23)
+
+They run and are committed on branch `build`, not merged into `main`. To look at them with made-up data: `npm run build` in `web/`, then `node tests/dashboard/sample.ts 4799` in the main folder of this branch.
+
+Open:
+
+- The page test "dragging a card asks what it has to know" fails, at a different step from run to run. By hand in the same browser, assigning and resolving by dragging both work. Find out whether only the test is too quick, or a second drag right after the first can go wrong.
+- A card that is urgent, waiting, labelled and has files cuts what it waits for down to one letter ("P 3 days").
+- No independent review yet: is it standard, does it have issues, does it look like slop. It should also check the 18 fixes again.
+- Not compared with the drawings by the design session. Not tried: Chrome DevTools checks, keyboard only, 60 issues, `support web` on a real data folder.
+- The documents don't describe the pages yet, and the design branch at 5cfcf4c isn't merged.
+
+Mistakes not to repeat:
+
+- A `Button` in a form needs `type="submit"`. Without it nothing is sent, and no screenshot shows that. Press the buttons in a test.
+- A link that covers a card stops the drag library from starting a drag, unless `preventActivation` allows it.

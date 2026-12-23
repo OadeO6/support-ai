@@ -7,7 +7,8 @@ import type { Board, BoardEvent, Detail, Issue, IssueFile, IssuePatch, LogEntry,
 import { fieldsOf, findDetail, findWaits, putBack, rewritten, waitKey, waitName } from './parts.ts';
 
 export type * from './api.ts';
-export { findWaits, readable, waitKey, waitName } from './parts.ts';
+export { findWaits, waitKey, waitName } from './parts.ts';
+export { readable } from './written.ts';
 
 export const boardSchema: ModuleSchema = {
   module: 'board',

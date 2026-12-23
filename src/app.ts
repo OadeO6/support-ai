@@ -57,9 +57,12 @@ export function openApp({ dataFolder, models, modelOrder, aiTurn, clock = realCl
   const wakeups = openWakeUps(db, clock);
   const accounts = openAccounts(models, modelOrder, () => clock.now().getTime(), aiTurn);
   const engine = createEngine({ projects, interfaces, board, knowledge, wakeups, accounts, store: openStore(db), media: openMedia(files), skills: loadSkills(), clock }, engineOptions);
+  const closing = new AbortController();
   return {
+    clock, /** Aborted first when the application stops, so nothing keeps waiting. */ closing: closing.signal,
     db, users, projects, interfaces, terminal, board, knowledge, wakeups, accounts, engine,
     async close() {
+      closing.abort();
       await engine.stop();
       await Promise.all(interfaces.adapters().map((adapter) => adapter.stop()));
       db.close();
