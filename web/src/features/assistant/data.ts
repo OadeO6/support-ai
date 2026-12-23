@@ -62,7 +62,7 @@ function useAct<T, R>(run: (id: string, input: T) => Promise<R>, done?: (result:
 export const useForget = () => useAct((id, item: string) => ask(project.assistant.learned[':item'].undo.$post({ param: { project: id, item } })));
 export const useAnswer = () => useAct((id, { item, yes }: { item: string; yes: boolean }) => ask(project.assistant.learned[':item'].answer.$post({ param: { project: id, item }, json: { yes } })));
 export const useUndoChange = () => useAct((id, { issue, entry }: { issue: number; entry: number }) => ask(project.issues[':number'].undo.$post({ param: { project: id, number: String(issue) }, json: { entry } })));
-export const useAccept = () => useAct((id, stamp: string) => ask(project.draft.accept.$post({ param: { project: id }, json: { stamp } })), () => say('Accepted. It works this way from now on.'));
+export const useAccept = () => useAct((id, stamp: string) => ask(project.draft.accept.$post({ param: { project: id }, json: { stamp } })));
 export const useDiscard = () => useAct((id, stamp: string) => ask(project.draft.discard.$post({ param: { project: id }, json: { stamp } })));
 export function useLeaveOut() {
   const back = useAct((id, stamp: string) => ask(project.draft['put-back'].$post({ param: { project: id }, json: { stamp } })));

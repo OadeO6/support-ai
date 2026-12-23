@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Box, FullPage } from '@/components/box';
 import { Loading } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { usePhone } from '@/hooks/use-phone';
+import { usePhone } from '@/hooks/use-width';
 import type { DraftShown } from '@/lib/api';
 import { useAccept, useDiscard, useDraft, useLeaveOut } from './data';
 import { Compared } from './words';

@@ -7,7 +7,7 @@ import { Pop } from '@/components/pop';
 import { CouldntLoad, Loading, Message } from '@/components/states';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useProject } from '@/features/project';
-import { usePhone } from '@/hooks/use-phone';
+import { usePhone } from '@/hooks/use-width';
 import { Failed, type Card, type FullIssue } from '@/lib/api';
 import { say } from '@/lib/say';
 import { lowerFirst, numberText } from '@/lib/words';

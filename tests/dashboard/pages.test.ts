@@ -377,10 +377,9 @@ describe('the pages', { skip, concurrency: 3 }, () => {
     await draft.getByRole('button', { name: 'Discard' }).click();
     await draft.getByRole('button', { name: 'Keep it' }).click();
     await draft.getByRole('button', { name: 'Accept' }).click();
-    await page.getByText('Accepted. It works this way from now on.').waitFor();
+    await page.getByText('You accepted 1 change', { exact: true }).waitFor();
     assert.match(knowledge.read('interfaces/support-group/instructions.md')!, /or Tunde between 22:00 and 7:00/);
     assert.equal(knowledge.read('interfaces/support-group/rules.md'), undefined);
-    await page.getByText('You accepted 1 change', { exact: true }).waitFor();
     // What it quoted keeps its place, although the words have changed.
     await page.getByRole('blockquote').getByText('Support group, instruction set, as it was then').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Work out a change' }).count(), 0);

@@ -2,7 +2,7 @@ import { ArrowUp, Paperclip, X } from 'lucide-react';
 import { PickFiles } from '@/components/pick-files';
 import { Button } from '@/components/ui/button';
 import { useProject } from '@/features/project';
-import { usePhone } from '@/hooks/use-phone';
+import { usePhone } from '@/hooks/use-width';
 import { useUnsent } from '@/lib/unsent';
 
 /** Enter sends on a computer. On a phone it starts a new line, because the button is right there. */

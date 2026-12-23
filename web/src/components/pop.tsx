@@ -1,7 +1,7 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from '@/components/ui/drawer';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { usePhone } from '@/hooks/use-phone';
+import { usePhone } from '@/hooks/use-width';
 import { cn } from '@/lib/utils';
 
 type Props = {

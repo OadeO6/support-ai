@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
-import { usePhone } from '@/hooks/use-phone';
+import { usePhone } from '@/hooks/use-width';
 import { cn } from '@/lib/utils';
 
 type Props = { title: string; /** 'small' where the content begins with a title of its own, 'hidden' when it says the same. */ heading?: 'normal' | 'small' | 'hidden'; open: boolean; onClose: () => void; className?: string; children: ReactNode };

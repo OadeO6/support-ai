@@ -60,7 +60,7 @@ export function FilterMenu({ view, trigger }: { view: ViewState; trigger?: React
   );
   return (
     <Pop title="Filter" align="end" className="w-[300px]" open={open} onOpenChange={(next) => { setOpen(next); step(null); }}
-      trigger={trigger ?? <Button variant="ghost" className="max-md:hidden"><ListFilter />Filter</Button>}>
+      trigger={trigger ?? <Button variant="ghost" className="@max-2xl:size-8 @max-2xl:px-0 max-md:size-11!" aria-label="Filter"><ListFilter /><span className="@max-2xl:hidden">Filter</span></Button>}>
       {() => (
         <SearchMenu key={chosen} placeholder={filter ? `${filter.title} is...` : 'Filter by...'} search={search} onSearch={setSearch}
           onKeyDown={(event) => { if (event.key === 'Backspace' && search === '' && filter) step(null); }}>

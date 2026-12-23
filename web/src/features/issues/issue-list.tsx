@@ -5,7 +5,7 @@ import { STATUS, StatusMark, type Status } from '@/components/marks';
 import { Face, NoFace } from '@/components/person';
 import { Button } from '@/components/ui/button';
 import { useNameOf, useProject } from '@/features/project';
-import { usePhone } from '@/hooks/use-phone';
+import { usePhone } from '@/hooks/use-width';
 import type { Card } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { numberText } from '@/lib/words';

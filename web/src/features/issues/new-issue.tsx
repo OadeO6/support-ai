@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { CommandGroup, CommandItem } from '@/components/ui/command';
 import { Input } from '@/components/ui/input';
 import { useNameOf, useProject } from '@/features/project';
-import { usePhone } from '@/hooks/use-phone';
+import { usePhone } from '@/hooks/use-width';
 import type { Who } from '@/lib/api';
 import { say } from '@/lib/say';
 import { cn } from '@/lib/utils';

@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronsUpDown, Columns3, Ellipsis, PanelRight, Plus, Search } from 'lucide-react';
 import { createContext, use, useEffect, useState, type ReactNode } from 'react';
-import { Link, Outlet, useLocation, useMatch, useParams } from 'react-router';
+import { Link, Outlet, useLocation, useMatch, useNavigate, useParams } from 'react-router';
 import { AssistantMark } from '@/components/marks';
 import { Face } from '@/components/person';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,7 @@ import { ProjectProvider, useProject } from '@/features/project';
 import { AssistantPanel } from '@/features/assistant/assistant-panel';
 import { useBoard } from '@/features/issues/data';
 import { NewIssueBox } from '@/features/issues/new-issue';
-import { usePhone } from '@/hooks/use-phone';
+import { usePhone, useRoomBeside } from '@/hooks/use-width';
 import { cn } from '@/lib/utils';
 import { ProjectMark, ProjectMenu } from './project-menu';
 import { SearchBox } from './search-box';
@@ -90,9 +90,11 @@ function Frame({ children }: { children: ReactNode }) {
   const onBoard = useMatch('/p/:project') !== null;
   const [creating, setCreating] = useState<{ mine: boolean } | null>(null);
   const [searching, setSearching] = useState(false);
-  const { me } = useProject();
+  const { id, me } = useProject();
   const onAssistant = useMatch('/p/:project/assistant') !== null;
   const [asking, setAsking] = useState(false);
+  const room = useRoomBeside();
+  const navigate = useNavigate();
   useEffect(() => {
     const press = (event: KeyboardEvent) => { if (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); setSearching((now) => !now); } };
     window.addEventListener('keydown', press);
@@ -102,9 +104,9 @@ function Frame({ children }: { children: ReactNode }) {
   return (
     <Context value={{ newIssue }}>
       <div className={cn('flex h-dvh', phone && 'flex-col bg-background')}>
-        {phone ? onBoard && <PhoneBar onSearch={() => setSearching(true)} onNew={() => newIssue()} /> : <SideMenu onSearch={() => setSearching(true)} asking={asking} onAsk={() => setAsking(!asking)} />}
+        {phone ? onBoard && <PhoneBar onSearch={() => setSearching(true)} onNew={() => newIssue()} /> : <SideMenu onSearch={() => setSearching(true)} asking={asking} onAsk={() => { if (room) setAsking(!asking); else void navigate(`/p/${id}/assistant`); }} />}
         <main className={cn('min-h-0 min-w-0 flex-1', !phone && 'my-2 mr-2 overflow-hidden rounded-xl border bg-background')}>{children}</main>
-        {asking && me.admin && !phone && !onAssistant && <AssistantPanel onClose={() => setAsking(false)} />}
+        {asking && me.admin && room && !onAssistant && <AssistantPanel onClose={() => setAsking(false)} />}
         {phone && !inIssue && <BottomBar />}
       </div>
       {creating && <NewIssueBox mine={creating.mine} onClose={() => setCreating(null)} />}

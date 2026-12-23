@@ -4,7 +4,7 @@ import { StatusMark } from '@/components/marks';
 import { FaceOf } from '@/components/person';
 import { useNameOf, useProject } from '@/features/project';
 import { useNow } from '@/hooks/use-now';
-import { usePhone } from '@/hooks/use-phone';
+import { usePhone } from '@/hooks/use-width';
 import type { FullIssue } from '@/lib/api';
 import { momentInWords } from '@/lib/time';
 import { cn } from '@/lib/utils';

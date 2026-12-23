@@ -1,4 +1,4 @@
-import { ListFilter } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { AssistantMark } from '@/components/marks';
@@ -6,7 +6,7 @@ import { CouldntLoad, Loading, Message, OutOfDate } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { useProject } from '@/features/project';
 import { useShell } from '@/features/shell/shell';
-import { usePhone } from '@/hooks/use-phone';
+import { usePhone } from '@/hooks/use-width';
 import { beside } from '@/lib/beside';
 import { cn } from '@/lib/utils';
 import { Board } from './board';
@@ -60,19 +60,20 @@ export function IssuesPage() {
   const board = view.view === 'open' && display.layout === 'board';
   return (
     <div className={cn('relative flex h-full min-h-0 flex-col', board && 'bg-quiet')}>
-      <header className="flex h-[52px] shrink-0 items-center gap-2 pr-3 pl-5 max-md:h-auto max-md:gap-1 max-md:border-b max-md:px-2 max-md:py-1">
+      {/* Beside the assistant there is less room, so its buttons keep only their icons. */}
+      <header className="@container flex h-[52px] shrink-0 items-center gap-2 pr-3 pl-5 max-md:h-auto max-md:gap-1 max-md:border-b max-md:px-2 max-md:py-1">
         <h1 className="mr-1 text-title font-semibold max-md:sr-only">Issues</h1>
         <nav aria-label="Views" className="flex items-center gap-0.5 max-md:flex-1">
           {(Object.keys(VIEWS) as View[]).map((v) => (
             <button key={v} type="button" aria-current={view.view === v ? 'page' : undefined} onClick={() => view.setView(v)} className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-medium text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 aria-[current]:bg-accent aria-[current]:text-foreground max-md:min-h-11 max-md:px-3.5">
-              {VIEWS[v].words}<span className="font-normal text-faint">{data?.counts[v]}</span>
+              {VIEWS[v].words}<span className="font-normal text-faint md:@max-md:hidden">{data?.counts[v]}</span>
             </button>
           ))}
         </nav>
         <span className="flex-1 max-md:hidden" />
-        <FilterMenu view={view} {...(phone && { trigger: <Button variant="ghost" size="icon" aria-label="Filter"><ListFilter /></Button> })} />
+        <FilterMenu view={view} />
         {view.view === 'open' && <DisplayMenu />}
-        <Button className="ml-1 max-md:hidden" onClick={() => newIssue()}>New issue</Button>
+        <Button className="ml-1 @max-lg:size-8 @max-lg:px-0 max-md:hidden" aria-label="New issue" onClick={() => newIssue()}><Plus className="@lg:hidden" /><span className="@max-lg:hidden">New issue</span></Button>
       </header>
       {!connected && <OutOfDate />}
       <FilterBar view={view} />

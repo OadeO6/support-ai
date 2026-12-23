@@ -3,7 +3,7 @@ import { useId } from 'react';
 import { Toggle } from '@/components/form';
 import { Pop } from '@/components/pop';
 import { Button } from '@/components/ui/button';
-import { usePhone } from '@/hooks/use-phone';
+import { usePhone } from '@/hooks/use-width';
 import { cn } from '@/lib/utils';
 import { SORTS, type Sort } from './order';
 import { useDisplay, type Display } from './use-view';
@@ -31,7 +31,7 @@ export function DisplayMenu() {
     <button type="button" aria-pressed={display.layout === value} onClick={() => change({ layout: value })} className={cn('flex flex-1 items-center justify-center gap-1.5 rounded-md py-1 text-meta font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60', display.layout === value && 'bg-card text-foreground shadow-xs')}><Icon className="size-3.5" />{words}</button>
   );
   return (
-    <Pop title="Display" align="end" className="w-[280px]" trigger={<Button variant="ghost" className="max-md:size-11 max-md:px-0" aria-label="Display"><SlidersHorizontal /><span className="max-md:hidden">Display</span></Button>}>
+    <Pop title="Display" align="end" className="w-[280px]" trigger={<Button variant="ghost" className="@max-2xl:size-8 @max-2xl:px-0 max-md:size-11!" aria-label="Display"><SlidersHorizontal /><span className="@max-2xl:hidden">Display</span></Button>}>
       {() => (
         <div className="flex flex-col gap-3.5 p-3.5 max-md:px-5">
           {!phone && <div className="flex gap-0.5 rounded-lg bg-muted p-0.5">{layout('board', Columns3, 'Board')}{layout('list', List, 'List')}</div>}
