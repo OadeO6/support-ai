@@ -6,7 +6,7 @@
 |---|---|---|
 | **What it is** | A complete text: what this is, who is here, what we want to happen from start to finish, how to handle what comes up, how to sound, background | The few things that must always or never happen |
 | **Followed** | With judgement, as a good new colleague would after reading it | Always |
-| **Form** | Whatever headings and paragraphs the writer likes | Each rule is a sentence or short paragraph. Code gives it a number, such as R4, which is never reused |
+| **Form** | Whatever headings and paragraphs the writer likes | Each rule is a sentence or short paragraph. Code gives it a number, such as R4, which is never given to another rule. What is indented under a rule, or listed after "Never:", belongs to it |
 | **Length** | Usually 300 to 1,500 words | Short. Fewer rules are followed better |
 
 There are no fields, types of rule or required sections.

@@ -1,10 +1,10 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
 import { Refused } from '../shared/change.ts';
 import type { Db, ModuleSchema } from '../shared/db.ts';
-import type { Account, Person, Project, ProjectPeople, Projects, User, Users } from './api.ts';
+import type { Account, Person, Project, ProjectPeople, Projects } from './api.ts';
+import { idOf, unique } from './ids.ts';
 
 export type * from './api.ts';
+export { openUsers } from './users.ts';
 
 export const projectsSchema: ModuleSchema = {
   module: 'projects',
@@ -21,67 +21,17 @@ export const projectsSchema: ModuleSchema = {
       project INTEGER NOT NULL REFERENCES projects (id), platform TEXT NOT NULL, address TEXT NOT NULL,
       person INTEGER NOT NULL REFERENCES people (id), PRIMARY KEY (project, platform, address)
     );
+  `, `
+    CREATE TABLE links (secret TEXT PRIMARY KEY, person INTEGER REFERENCES people (id), expiresAt TEXT NOT NULL);
   `],
 };
 
-const SESSION_DAYS = 30;
-const hash = promisify(scrypt) as (password: string, salt: string, length: number) => Promise<Buffer>;
 const now = () => new Date().toISOString();
-/** 'p12' to 12. Anything else to -1, which matches nothing. */
-const idOf = (prefix: string, id: string) => (new RegExp(`^${prefix}[1-9]\\d*$`).test(id) ? Number(id.slice(prefix.length)) : -1);
-const unique = (error: unknown) => (error as { code?: string }).code?.startsWith('SQLITE_CONSTRAINT') === true;
 
 /** Phone numbers are compared by their digits, so '+234 801 234 5678' and '2348012345678' are the same. */
 export function sameAddress(account: Account): Account {
   const digits = account.address.replace(/[\s()+-]/g, '');
   return { platform: account.platform, address: /^\d{6,}$/.test(digits) ? digits : account.address.trim() };
-}
-
-export function openUsers(db: Db): Users {
-  const toUser = (row: any): User => ({ id: `u${row.id}`, name: row.name, email: row.email, about: row.about });
-  // Stored as a hash, so a leaked database can't be used to sign in.
-  const tokenKey = (token: string) => createHash('sha256').update(token).digest('hex');
-  // Checked when the email is unknown, so both failures take the same time.
-  const nobody = `${'0'.repeat(32)}:${'0'.repeat(128)}`;
-
-  return {
-    async signUp({ name, email, password, about = '' }) {
-      const address = email.trim().toLowerCase();
-      if (!name.trim()) throw new Refused('Enter your name.');
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw new Refused("That email address doesn't look right.");
-      if (password.length < 10) throw new Refused('Use a password with at least 10 characters.');
-      const salt = randomBytes(16).toString('hex');
-      const stored = `${salt}:${(await hash(password, salt, 64)).toString('hex')}`;
-      try {
-        const { lastInsertRowid } = db.prepare('INSERT INTO users (name, email, about, password, createdAt) VALUES (?, ?, ?, ?, ?)').run(name.trim(), address, about.trim(), stored, now());
-        return { id: `u${lastInsertRowid}`, name: name.trim(), email: address, about: about.trim() };
-      } catch (error) {
-        if (unique(error)) throw new Refused('There is already an account with that email. Sign in instead.');
-        throw error;
-      }
-    },
-
-    async signIn(email, password) {
-      const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email.trim().toLowerCase()) as any;
-      const [salt, expected] = (row?.password ?? nobody).split(':') as [string, string];
-      const matches = timingSafeEqual(await hash(password, salt, 64), Buffer.from(expected, 'hex'));
-      if (!row || !matches) return undefined;
-      const token = randomBytes(32).toString('base64url');
-      db.prepare('DELETE FROM sessions WHERE expiresAt < ?').run(now());
-      db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(tokenKey(token), row.id, new Date(Date.now() + SESSION_DAYS * 86_400_000).toISOString());
-      return { user: toUser(row), token };
-    },
-
-    bySession(token) {
-      const row = db.prepare('SELECT users.* FROM sessions JOIN users ON users.id = sessions.userId WHERE token = ? AND expiresAt > ?').get(tokenKey(token), now());
-      return row ? toUser(row) : undefined;
-    },
-    signOut: (token) => { db.prepare('DELETE FROM sessions WHERE token = ?').run(tokenKey(token)); },
-    get(id) {
-      const row = db.prepare('SELECT * FROM users WHERE id = ?').get(idOf('u', id));
-      return row ? toUser(row) : undefined;
-    },
-  };
 }
 
 /** `hasInterface` is asked before publishing, and `created` runs as part of making a project, so this module doesn't need to know how interfaces work. */

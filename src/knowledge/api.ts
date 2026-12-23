@@ -27,7 +27,7 @@ export type Draft = {
   /** The message that showed the admin exactly this draft. Null when they haven't seen it as it is now. */
   shownIn: string | null;
   /** What they were shown last, if the instructions haven't changed since. */
-  seen: { docs: Record<string, string>; assumed: string[] } | null;
+  seen: Pick<Draft, 'docs' | 'assumed' | 'clashes'> | null;
   /** Stands for exactly this draft and what it would replace. */
   stamp: string;
 };
@@ -93,8 +93,12 @@ export interface Knowledge {
   draft(): Draft | undefined;
   /** Adds to the draft, or starts one. A document given as null goes back to how it is now. Nothing takes effect. */
   saveDraft(part: { docs?: Record<string, string | null>; assumed?: string[]; notes?: string }): Draft;
-  draftShown(message: string): void;
-  /** Admin only. When the word comes from a message, it must be later than the one that showed exactly this draft. From a page, `stamp` says which draft it showed. */
+  /** Marks a message as having shown it. False, and nothing is marked, when the draft is no longer the one with that stamp. */
+  draftShown(message: string, stamp: string): boolean;
+  /**
+   * Admin only, and only for exactly what they saw. `stamp` says which draft a page showed them. In a chat, their word must
+   * be a message after the one that showed it, or a reaction to that one.
+   */
   acceptDraft(change: Change, stamp?: string): string[];
   /** Each change on its own, in the order it is shown. */
   draftChanges(): TextChange[];

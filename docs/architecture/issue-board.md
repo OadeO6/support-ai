@@ -26,22 +26,25 @@ Every change says who asked for it, who carried it out (a person or the bot), an
 
 ## What code makes sure of
 
-- **The bot never overwrites people.** Each paragraph of the description keeps its writer. The bot's version is refused if a person's words are missing or changed. It can't change or remove a detail that a person set, unless the team says so. Ticking someone off a checklist doesn't count as rewriting.
+- **The bot never overwrites people.** Each paragraph of the description keeps its writer. The bot's version is refused if a person's words are missing or changed. It can't change or remove a detail that a person set or confirmed, unless the team says so. Ticking someone off a checklist doesn't count as rewriting.
 - **A missing detail is one thing.** It is awaited under its label, and that ends when a detail with that label is set. So the two can't disagree.
-- **How often someone was asked** is counted from the log, never by the AI.
-- **Names are written one way.** "Camp IDs", "camp id" and "camp_id" become what the project already uses. For names that only look alike, such as "Payment ref", the bot is asked to think again.
-- **Each detail and each wait has its own log entry**, so one can be undone without touching the rest.
+- **Anything else that is awaited ends when the team says so.** The same words can be awaited from two people, and those are two entries. An approval stays one whatever it is called.
+- **How often someone was asked** is counted from the log, for each entry, and only when a message asked for exactly that.
+- **Names are written one way.** "camp id" and "camp_id" become the "Camp ID" the project already uses. Names that only look alike, such as "Camp IDs", "Payment ref" or "Amount ($)" beside "Amount (₦)", are never merged by code. The bot is asked to think again.
+- **Each detail and each wait has its own log entry.** Undo takes back everything that was saved together, and leaves later changes alone.
+- **Closing a duplicate** gives its details and files to the original. Where both have a detail, the original's stays.
 
 ## Announcements
 
-`issue created`, `issue changed` with what changed, `issue resolved`, `issue closed`, `issue reopened`, `note added`
+`issue created`, `issue changed` with what changed, `issue resolved`, `issue closed`, `issue reopened`, `note added`, `file added`
 
 Other modules react to these: the scheduler sets or cancels follow-ups, knowledge updates the issue memory, and interfaces tells people in the chat. The board doesn't know who is listening.
 
 ## Preventing mistakes
 
-- **No repeats:** each request carries a unique key, so handling the same message twice doesn't open two issues.
-- **No overwriting:** if someone changed an issue since it was read, the later change is checked again against the new version. The agent rereads and decides again.
+- **No repeats:** the same message, person and kind of issue give the issue that is already there. For a second problem of the same kind in one message, the agent has to say so.
+- **No overwriting:** the description and labels are given back whole. If someone changed the issue since the agent read it, that is refused, and it sees what the issue says now.
+- **"Refused" means nothing was saved.** If only a part couldn't be added, such as the line about a file, the agent is told that the rest is saved.
 - **Undo** adds a reversing change and keeps the history. It can't unsend a message.
 - **Private notes** are marked as team only. The agent can act on them but not repeat them to submitters.
 

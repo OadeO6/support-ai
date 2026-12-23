@@ -16,7 +16,7 @@ export type Written = { text: string; by: string | null };
 export type Detail = {
   label: string;
   value: string;
-  /** The message or file it came from, such as 'm870' or 'f12'. Null when someone typed it on the board. */
+  /** The message, reaction or file it came from, such as 'm870', 'm870/c17' or 'f12'. Null when someone typed it on the board. */
   from: string | null;
   /** Who put it here, null for the bot. The bot doesn't overwrite a person's. */
   by: string | null;
@@ -35,7 +35,7 @@ export type Wait = {
   /** Who must provide it: a person or contact by ID, or words such as "the bank". Null is whoever reported the issue. */
   who: string | null;
   since: string;
-  /** How often they were asked since, and when last. Counted from the log. */
+  /** How often a message asked for exactly this since, and when last. Counted from the log. */
   asked: number;
   lastAsked: string | null;
 };
@@ -80,14 +80,19 @@ export type NewIssue = {
   urgent?: boolean;
   approval?: 'none' | 'needed';
   interfaceId?: string;
+  /** A second problem of the same kind in the same message. */
+  separate?: boolean;
 };
 
 export type IssuePatch = Partial<Pick<Issue, 'title' | 'labels' | 'submitter' | 'status' | 'closeReason' | 'duplicateOf' | 'assignee' | 'helpers' | 'approval' | 'urgent' | 'resolution'>> & {
   /** The whole text as it should read. Paragraphs that stay keep their writer. */
   description?: string;
   details?: { set?: NewDetail[]; remove?: string[]; confirm?: string[] };
-  /** `end` names what is no longer awaited, in its own words. */
-  waiting?: { add?: NewWait[]; end?: string[] };
+  /**
+   * `end` names what is no longer awaited, and `approved` an approval that was given, both in the words of the wait. When the same
+   * words are awaited from two people, add who: "Approval, from p4".
+   */
+  waiting?: { add?: NewWait[]; end?: string[]; approved?: string[] };
 };
 
 export type LogEntry = {
@@ -121,7 +126,8 @@ export type IssueFilter = {
 
 export type BoardEvent =
   | { type: 'issue.created' | 'issue.resolved' | 'issue.closed' | 'issue.reopened'; issue: Issue; change: Change }
-  | { type: 'issue.changed'; issue: Issue; fields: string[]; change: Change }
+  | { type: 'issue.changed'; issue: Issue; before: Issue; fields: string[]; change: Change }
+  | { type: 'file.added'; issue: Issue; change: Change }
   | { type: 'note.added'; issue: Issue; note: Note; change: Change };
 
 /**
@@ -131,8 +137,10 @@ export type BoardEvent =
 export interface Board {
   readonly project: string;
 
-  /** The same message, submitter and first label (or title) returns the existing issue instead of opening another. */
+  /** The same message, submitter and first label (or title) returns the existing issue instead of opening another, unless it is `separate`. */
   create(issue: NewIssue, change: Change): Issue;
+  /** The issue that `create` would return instead of opening another. */
+  already(issue: NewIssue, change: Change): Issue | undefined;
   get(number: number): Issue | undefined;
   /** Newest first. */
   list(filter?: IssueFilter): Issue[];
@@ -141,7 +149,9 @@ export interface Board {
    * Rules: assigning, resolving, closing, and clearing or approving the approval tag need the word of a team
    * member. Anyone's word can reopen. Closing needs a reason, and a duplicate needs `duplicateOf`.
    * An open issue is in_progress when it has an assignee and new when it doesn't.
-   * The bot can't change or remove what a person wrote in the description, or overwrite a detail they set, unless the team says so.
+   * The bot can't change or remove what a person wrote in the description, or overwrite a detail they set or confirmed, unless the team says so.
+   * A missing detail is no longer awaited once it is given. Anything else ends when the team says so.
+   * Closing a duplicate gives its details and files to the original, which keeps its own where both have one.
    * Labels that differ only in spelling are written the way the project already does.
    * `expectedVersion` refuses if the issue has changed since.
    */
@@ -154,6 +164,9 @@ export interface Board {
   /** One line on what is in a file. The bot's gives way to a person's. */
   describeFile(number: number, file: string, summary: string, change: Change): void;
   files(number: number): IssueFile[];
+  /** How many files each issue has, for lists. */
+  fileCounts(): Map<number, number>;
+  duplicatesOf(number: number): number[];
 
   /** The labels in use, most used first, so they are used again. */
   labels(): { label: string; issues: number }[];
@@ -163,7 +176,7 @@ export interface Board {
   log(number: number): LogEntry[];
   /** For other modules to record what they did to an issue, such as memory items or messages sent. */
   record(number: number, entry: { action: string; field?: string; before?: unknown; after?: unknown }, change: Change): void;
-  /** Team only. Reverses the whole change an entry belongs to, and logs it. Refuses if any of it has changed since. */
+  /** Team only. Reverses the change an entry belongs to, meaning everything that was saved together, and logs it. Refuses if any of it has changed since. */
   undo(logId: number, change: Change): Issue;
 
   /** Called after the change is saved. Returns a function that stops listening. */

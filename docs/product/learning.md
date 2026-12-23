@@ -49,7 +49,7 @@ Each thing is kept in one place only. The levels are described in [memory](../ar
 | It couldn't, because an interface, connection or tool is missing | It says what is missing |
 
 - Code helps: when the action being corrected rested on written words, saving a lesson answers with those words, and says that learning won't change it.
-- If a team member corrects it in a group and the written words are the cause, it tells the admin in their own interface and doesn't argue in the group.
+- If a team member corrects it in a group and the written words are the cause, it tells the admin in their own private chat, or in their terminal if they have none, and doesn't argue in the group. It never does that in a group, because it quotes what they wrote.
 
 ## When it learns
 

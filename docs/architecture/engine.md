@@ -18,7 +18,8 @@ How the bot's main engine works, as built. The reasons are in [agent.md](agent.m
 | Every action names the words behind it | The AI points to a paragraph (§3), rule (R4), playbook or memory item. A made-up one is refused, and the words are kept with the action, so a record stays true after the text has changed. "judgement" is allowed and shows in the record |
 | Nobody can fake a message, a name or a team member | Typed text is flattened to one line, and names are cleaned |
 | A wake-up that is no longer needed costs nothing | Checked before the AI is called |
-| How often it has asked | Counted from the log |
+| How often it has asked | Counted from the log, for each thing that is awaited |
+| What someone takes back on a page is never news | The bot hears of a change there after 12 seconds, when Undo is over, and then only how it stands |
 | Internal IDs don't reach people | Such messages are refused |
 | At most 5 messages in one run | Further ones are refused |
 
@@ -57,7 +58,7 @@ The [command line](command-line.md) opens it: `support` on its own.
 What they are is in [instructions](../product/instructions/README.md). As built:
 
 - Each is a document in the database, with its older versions. Its place is a path, such as `interfaces/support-group/rules.md`.
-- Paragraphs are numbered (§1, §2...) over the whole project each time the bot runs, so a mark means the same words in every interface. Only the AI sees them, and a message containing one is refused.
+- Each paragraph has a mark (§1, §2...), which it keeps for as long as its words stay the same. So a mark in an older conversation never points to other words, and it means the same in every interface. Only the AI sees them, and a message containing one is refused.
 - Rules are numbered by code when they are saved. A number is never used for another rule, even after the first one is gone.
 - Settings are lines such as "Quiet hours: 10pm to 7am", in `settings.md`. They are part of the draft and the versions like the texts.
 

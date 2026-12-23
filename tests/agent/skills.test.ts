@@ -163,12 +163,16 @@ test('the admin\'s own words behind an action are kept, and a correction shows w
 test('people never see a paragraph\'s mark, and only the admin sees a rule\'s number', async () => {
   const t = await withOwner();
   const results: string[] = [];
-  t.script(use('send_message', { text: 'That is in §14.', because: 'request', purpose: 'answer' }), (c) => { results.push(lastResult(c)); return use('send_message', { chat: 'support-group', text: 'By R4 I never ask for a PIN.', because: 'request', purpose: 'inform' }); },
+  t.script(use('send_message', { text: 'That is in §14.', because: 'request', purpose: 'answer' }), (c) => { results.push(lastResult(c)); return use('send_message', { chat: 'support-group', text: 'By rule R4 I never ask for a PIN.', because: 'request', purpose: 'inform' }); },
     (c) => { results.push(lastResult(c)); return use('send_message', { text: 'R4 says so.', because: 'request', purpose: 'answer' }); }, done());
   await t.ask('do you ask for PINs?');
   for (const result of results) assert.match(result, /means nothing to people/);
   assert.deepEqual(t.said, ['R4 says so.']);
   assert.deepEqual(t.inSupport(), []);
+  // The same letters can mean something of the business's own.
+  t.script(use('send_message', { chat: 'support-group', text: 'Your room is R4, see §536 of the contract.', because: 'request', purpose: 'inform' }), done());
+  await t.ask('tell them their room');
+  assert.deepEqual(t.inSupport(), ['Your room is R4, see §536 of the contract.']);
   await t.app.close();
 });
 

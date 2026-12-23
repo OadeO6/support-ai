@@ -301,8 +301,19 @@ test('a problem in the instructions goes to the admin, and the instructions stay
   const before = t.knowledge.export();
   t.script(use('tell_admin', { words: '§14', problem: 'One minute is too short. Two would avoid needless tags.' }), done());
   await t.lookBack(61_000);
-  assert.deepEqual(t.inTeam(), [`About your instructions: One minute is too short. Two would avoid needless tags.\n\nThe words behind it: "${t.knowledge.words(['support-group']).paragraphs.find((p) => p.id === '§14')!.text}" (Support group: instruction set)`]);
+  assert.deepEqual(t.inTeam(), [], 'it quotes what only the admin reads');
+  assert.deepEqual(t.inTerminal(), [`About your instructions: One minute is too short. Two would avoid needless tags.\n\nThe words behind it: "${t.knowledge.words(['support-group']).paragraphs.find((p) => p.id === '§14')!.text}" (Support group: instruction set)`]);
   assert.deepEqual(t.knowledge.export(), before);
+  await t.app.close();
+});
+
+test('a playbook can be named in any script, like the label it belongs to', async () => {
+  const t = await setup();
+  const name = 'بطاقة المخيم';
+  t.script(learn('m1', [{ kind: 'when', text: 'Someone has no camp card' }, { kind: 'ask', text: 'The payment reference' }], { where: `playbook:${name}`, tell: 'I will ask for the payment reference.' }), done());
+  await t.chat.say('g-team', tunde, 'always ask for the payment reference');
+  await t.settle();
+  assert.deepEqual(t.knowledge.playbooks().map((p) => p.name), ['بطاقة_المخيم']);
   await t.app.close();
 });
 

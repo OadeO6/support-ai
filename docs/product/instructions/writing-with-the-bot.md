@@ -27,7 +27,9 @@ A project has one draft. It can change the instruction set, the rule set or both
 What code makes sure of:
 
 - The admin accepts exactly what they were shown. If anything changed since, it is shown again.
-- If the admin also edits a text by hand, the draft is fitted onto the new text, paragraph by paragraph. Where both changed the same paragraph, they are asked.
+- If the admin also edits a text by hand, the draft is fitted onto the new text, paragraph by paragraph. Where both changed the same paragraph, theirs stays, and the draft shows both until that is settled.
+- Only a message after the draft was shown counts as a yes, or a reaction to the message that showed it. If the draft changed while it was being sent, it has to be shown again.
+- What they took out of a draft is remembered after the rest is accepted, so it isn't proposed again.
 - The bot never changes what the admin wrote by itself.
 
 ## Small corrections

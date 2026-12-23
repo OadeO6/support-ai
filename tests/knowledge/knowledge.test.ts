@@ -51,6 +51,28 @@ test('a rule keeps its number for good, and no number is ever used for another r
   assert.deepEqual(rules('interfaces/vip/rules.md'), ['**R4** Never keep them waiting.']);
   k.write('rules.md', '**R2** Never ask for a PIN', admin);
   assert.deepEqual(rules('rules.md'), ['**R2** Never ask for a PIN'], 'an older rule that is put back gets its own number');
+  k.write('rules.md', 'Never ask for a PIN\n\n**R1** Something else.', admin);
+  assert.deepEqual(rules('rules.md'), ['**R2** Never ask for a PIN', '**R8** Something else.'], 'the same words keep their number without a mark, and an old number is not given to other words');
+});
+
+test('a rule keeps what belongs to it: exceptions, wrapped lines, and a list it introduces', () => {
+  const { k } = setup();
+  const rules = (text: string) => { k.write('rules.md', text, admin); const once = k.read('rules.md')!; k.write('rules.md', once, admin); assert.equal(k.read('rules.md'), once, 'saving it again changes nothing'); return k.words([]).rules.filter((r) => r.path === 'rules.md').map((r) => r.text); };
+  assert.deepEqual(rules('- Never promise a refund, except:\n  - when Sam has agreed\n  - when the event is cancelled\n- Always greet people'), ['Never promise a refund, except:\n- when Sam has agreed\n- when the event is cancelled', 'Always greet people']);
+  assert.deepEqual(rules('- Never share a number,\n  not even with the team\n- Always greet people'), ['Never share a number,\nnot even with the team', 'Always greet people']);
+  assert.deepEqual(rules('Never:\n\n- share a number\n- promise a refund\n\nAlways greet people'), ['Never:\n\n- share a number\n- promise a refund', 'Always greet people']);
+  assert.deepEqual(rules('Always send this:\n```\nHello,\n\n- your number\n```\n\nNever shout'), ['Always send this:\n```\nHello,\n\n- your number\n```', 'Never shout']);
+});
+
+test('the mark of a paragraph stays with its words, so an old one never points to other words', () => {
+  const { k } = setup();
+  k.write('instructions.md', 'We are open on Sundays.\n\nNever talk about money.', admin);
+  const [sundays, money] = k.words().paragraphs.map((p) => p.id);
+  k.write('instructions.md', 'We are new here.\n\nNever talk about money.\n\nWe are open on Mondays.', admin);
+  const now = k.words().paragraphs;
+  assert.equal(now.find((p) => p.id === money)?.text, 'Never talk about money.');
+  assert.equal(now.some((p) => p.id === sundays), false);
+  assert.equal(new Set(now.map((p) => p.id)).size, 3);
 });
 
 test('settings are what code obeys: read from plain lines, the interface first, and refused when they make no sense', () => {

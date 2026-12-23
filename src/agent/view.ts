@@ -1,5 +1,5 @@
 // Turns stored records into the short text the AI reads.
-import { readable, type Detail, type Issue, type IssueFile, type LogEntry, type Wait } from '../board/index.ts';
+import { readable, waitName, type Detail, type Issue, type IssueFile, type LogEntry, type Wait } from '../board/index.ts';
 import type { Contact, Message } from '../interfaces/index.ts';
 import type { Pdf } from '../media/index.ts';
 import { docTitle, type Knowledge, type MemoryItem, type Place, type Words } from '../knowledge/index.ts';
@@ -12,6 +12,8 @@ export const plain = (text: string, max = 4000) => {
   const flat = text.replace(/</g, '‹').replace(/>/g, '›').replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ⏎ ').trim();
   return flat.length > max ? `${flat.slice(0, max)}… [cut, ${flat.length} characters]` : flat;
 };
+/** The same for a text whose lines and indentation matter. Every line is marked, so none can pass for something else. */
+const asWritten = (text: string) => text.split(/\r?\n|[\r\u2028\u2029]/).map((line) => `    | ${line.replace(/</g, '‹').replace(/>/g, '›')}`.trimEnd()).join('\n');
 const plainName = (name: string) => name.replace(/[()[\]<>@#:|\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Unknown';
 
 export const who = (contact: Contact) =>
@@ -100,7 +102,7 @@ export function playbookText(name: string, knowledge: Knowledge, timeZone: strin
 }
 
 /** Someone's word stays a claim until the team confirms it. Code knows whose word it is, so the AI never has to say. */
-const detailLine = (d: Detail, from: (message: string) => Contact | null | undefined, nameOf: (id: string) => string) => {
+const detailLine = (d: Detail, from: (source: string) => Contact | null | undefined, nameOf: (id: string) => string) => {
   const source = d.from?.startsWith('m') ? from(d.from) : undefined;
   const marks = [
     d.from ?? (d.by ? `set by ${nameOf(d.by)} on the board` : 'you'),
@@ -113,13 +115,14 @@ const waitLine = (w: Wait, nameOf: (id: string) => string, timeZone: string) =>
   `${{ detail: 'still needed', approval: 'needs approval', other: 'waiting for' }[w.kind]}: ${plain(w.what, 200)}${w.who ? `, from ${nameOf(w.who)}` : w.kind === 'detail' ? ', from whoever reported it' : ''} [since ${shortTime(w.since, timeZone)}${w.asked ? `, asked ${w.asked}×, last ${shortTime(w.lastAsked!, timeZone)}` : ''}]`;
 
 /** The issue with its full memory. Facts the board and log already hold are filled in here, never remembered by the AI. */
-export function issueView(input: { issue: Issue; memory: MemoryItem[]; log: LogEntry[]; notes: { by: string; text: string }[]; files: IssueFile[]; referredBy: number[]; people: People; look: Pick<Looks, 'timeZone' | 'contact'>; /** Who wrote a message. */ from: (message: string) => Contact | null | undefined }): string {
+export function issueView(input: { issue: Issue; memory: MemoryItem[]; log: LogEntry[]; notes: { by: string; text: string }[]; files: IssueFile[]; referredBy: number[]; people: People; look: Pick<Looks, 'timeZone' | 'contact'>; /** Who stands behind a source. */ from: (source: string) => Contact | null | undefined }): string {
   const { issue, memory, log, people, look } = input;
   const { timeZone } = look;
   const nameOf = (id: string) => { const contact = look.contact(id); return contact ? who(contact) : /^p\d+$/.test(id) ? personName(people, id) : plain(id, 80); };
   const lines = [issueLine(issue, people)];
-  if (issue.description.length) lines.push(`description: ${plain(readable(issue.description), 2000)}`);
-  for (const person of new Set(issue.description.flatMap((w) => (w.by ? [w.by] : [])))) lines.push(`  ${personName(people, person)} wrote in it, so keep word for word: ${issue.description.filter((w) => w.by === person).map((w) => `"${plain(w.text, 300)}"`).join(', ')}`);
+  // In full, because the bot gives back the whole text when it changes something in it.
+  if (issue.description.length) lines.push(`description:\n${asWritten(readable(issue.description))}`);
+  for (const person of new Set(issue.description.flatMap((w) => (w.by ? [w.by] : [])))) lines.push(`  ${personName(people, person)} wrote in it, so keep word for word: ${issue.description.filter((w) => w.by === person).map((w) => `"${plain(w.text, 8000)}"`).join(', ')}`);
   lines.push(...issue.details.map((d) => detailLine(d, input.from, nameOf)), ...issue.waiting.map((w) => waitLine(w, nameOf, timeZone)));
   for (const item of memory) {
     lines.push(itemLine(item, timeZone));

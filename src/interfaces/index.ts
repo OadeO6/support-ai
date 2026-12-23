@@ -35,6 +35,12 @@ export const interfacesSchema: ModuleSchema = {
       id INTEGER PRIMARY KEY, project TEXT NOT NULL, message INTEGER NOT NULL REFERENCES messages (id), store TEXT NOT NULL,
       name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL
     );
+  `, `
+    CREATE TABLE files_kept (id INTEGER PRIMARY KEY, project TEXT NOT NULL, message INTEGER REFERENCES messages (id), store TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL);
+    INSERT INTO files_kept SELECT id, project, message, store, name, mime, size FROM files;
+    DROP TABLE files;
+    ALTER TABLE files_kept RENAME TO files;
+    CREATE INDEX files_message ON files (message);
   `],
 };
 
@@ -82,6 +88,7 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
   };
 
   const toFile = (row: any): StoredFile => ({ id: `f${row.id}`, name: row.name, mime: row.mime, size: row.size });
+  const fileRow = (project: string, id: string) => db.prepare('SELECT * FROM files WHERE project = ? AND id = ?').get(project, idOf('f', id)) as any;
   const toMessage = (row: any): Message => ({
     id: `m${row.id}`, interfaceId: `i${row.interface}`,
     from: row.contact === null ? null : contactById(row.project, row.contact)!,
@@ -269,8 +276,22 @@ export function openInterfaces(db: Db, { projects, files, clock = realClock }: {
         : db.prepare('SELECT * FROM contacts WHERE project = ? AND id IN (SELECT contact FROM messages WHERE interface = ?) ORDER BY id').all(project, idOf('i', interfaceId));
       return rows.map((row) => toContact(project, row));
     },
+    saidBy(project, source) {
+      const [id, reactor] = source.split('/') as [string, string | undefined];
+      const message = messageById(project, idOf('m', id));
+      if (!message || reactor === undefined) return message?.from;
+      return message.reactions.find((r) => r.by && (r.by.id === reactor || r.by.person?.id === reactor))?.by ?? undefined;
+    },
+    file: (project, fileId) => { const row = fileRow(project, fileId); return row && toFile(row); },
+    async saveFile(project, { name, mime, data }) {
+      if (data.byteLength > MAX_FILE) throw new Refused('That file is too large. The most is 20 MB.');
+      const store = randomUUID();
+      await files.put(store, data);
+      const { lastInsertRowid } = db.prepare('INSERT INTO files (project, message, store, name, mime, size) VALUES (?, NULL, ?, ?, ?, ?)').run(project, store, name, mime, data.byteLength);
+      return { id: `f${lastInsertRowid}`, name, mime, size: data.byteLength };
+    },
     async readFile(project, fileId) {
-      const row = db.prepare('SELECT * FROM files WHERE project = ? AND id = ?').get(project, idOf('f', fileId)) as any;
+      const row = fileRow(project, fileId);
       const data = row && await files.get(row.store);
       return data ? { file: toFile(row), data } : undefined;
     },

@@ -47,12 +47,28 @@ export interface ProjectPeople extends People {
 
 export interface Users {
   signUp(user: { name: string; email: string; password: string; about?: string }): Promise<User>;
+  /** Whoever runs this installation: the first account made on it. */
+  owner(): User | undefined;
   /** Returns undefined when the email or password is wrong, without saying which. */
   signIn(email: string, password: string): Promise<{ user: User; token: string } | undefined>;
   bySession(token: string): User | undefined;
   signOut(token: string): void;
   get(id: string): User | undefined;
+
+  /**
+   * Makes a link that works once, for 7 days. It is the only way to get an account, or to set a new password, because
+   * anyone could otherwise use the owner's AI accounts. Without a person it is the owner's own. Ends their older links.
+   */
+  invite(person?: string): string;
+  /** What a link is for. Undefined when it was used, replaced or is too old. */
+  link(token: string): LinkFor | undefined;
+  /** Makes the account and signs them in. When they have one already, it gets the new password and is signed out everywhere else. */
+  useLink(token: string, account: { name: string; email: string; password: string }): Promise<{ user: User; token: string }>;
+  /** Someone who is signed in joins with the account they have. */
+  joinWith(token: string, userId: string): void;
 }
+/** `person` and `project` are who and where an invitation is for. `user` is set when the link is for a new password. */
+export type LinkFor = { person: string | null; project: string | null; name: string; user: User | null };
 
 export interface Projects {
   /** The creator becomes the project's admin and its first person. Without an `id`, they can be linked to a dashboard user later. */

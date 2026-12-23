@@ -1,6 +1,6 @@
 // How a draft is shown to the admin, and what is worth pointing out about it. No AI is involved, so what they accept is exactly what they saw.
 import type { Draft } from './api.ts';
-import { paragraphsOf, rulesOf, steps } from './texts.ts';
+import { namedIn, paragraphsOf, rulesOf, steps } from './texts.ts';
 
 /** The parts of a document that are compared with each other. Each line of the settings stands alone. */
 export const parts = (path: string, content: string): string[] => (
@@ -49,24 +49,30 @@ const compared = (path: string, before: string, after: string) => {
   }).join('\n\n');
 };
 
+/** Where the admin wrote something else by hand meanwhile. They are told, so the drafted words don't disappear in silence. */
+const keptTheirs = (clashes: Draft['clashes'], nameOf: (slug: string) => string | undefined) => (clashes.length === 0 ? [] : [`## You changed these yourself, so I left them as you wrote them\n\n${clashes.map((c) => (
+  [`*${docTitle(c.path, nameOf)}*`, c.hand.length ? `**Yours, which stays**\n\n${quoted(c.hand)}` : '**You took this out**', c.draft.length ? `**What I had drafted**\n\n${quoted(c.draft)}` : '**I had taken it out**'].join('\n\n'))).join('\n\n')}`]);
+
 /** For someone who has seen an earlier draft: only what is different since. */
-export function sinceSeen(draft: Pick<Draft, 'docs' | 'assumed'>, seen: NonNullable<Draft['seen']>, read: (path: string) => string | undefined, nameOf: (slug: string) => string | undefined): string {
+export function sinceSeen(draft: Pick<Draft, 'docs' | 'assumed' | 'clashes'>, seen: NonNullable<Draft['seen']>, read: (path: string) => string | undefined, nameOf: (slug: string) => string | undefined): string {
   const found = [...new Set([...Object.keys(draft.docs), ...Object.keys(seen.docs)])].sort(inOrder).flatMap((path) => {
     const now = draft.docs[path]; const then = seen.docs[path];
     if (now === then) return [];
     if (now === undefined) return [`## ${docTitle(path, nameOf)} — left as it is now`];
-    if (then === undefined || !now || !then) return [draftText({ docs: { [path]: now }, assumed: [] }, read, nameOf)];
+    if (then === undefined || !now || !then) return [draftText({ docs: { [path]: now }, assumed: [], clashes: [] }, read, nameOf)];
     return [`## ${docTitle(path, nameOf)}\n\n${compared(path, then, now)}`];
   });
   const more = draft.assumed.filter((a) => !seen.assumed.includes(a));
   const less = seen.assumed.filter((a) => !draft.assumed.includes(a));
   if (more.length > 0) found.push(`## I also assumed\n\n${more.map((a) => `- ${a}`).join('\n')}`);
   if (less.length > 0) found.push(`## No longer assumed\n\n${less.map((a) => `- ${a}`).join('\n')}`);
+  const known = new Set(seen.clashes.map((c) => JSON.stringify(c)));
+  found.push(...keptTheirs(draft.clashes.filter((c) => !known.has(JSON.stringify(c))), nameOf));
   return found.join('\n\n');
 }
 
 /** Everything that would change, in full. */
-export function draftText(draft: Pick<Draft, 'docs' | 'assumed'>, read: (path: string) => string | undefined, nameOf: (slug: string) => string | undefined): string {
+export function draftText(draft: Pick<Draft, 'docs' | 'assumed' | 'clashes'>, read: (path: string) => string | undefined, nameOf: (slug: string) => string | undefined): string {
   const found = Object.entries(draft.docs).sort(([a], [b]) => inOrder(a, b)).map(([path, content]) => {
     const now = read(path);
     const title = docTitle(path, nameOf);
@@ -75,11 +81,22 @@ export function draftText(draft: Pick<Draft, 'docs' | 'assumed'>, read: (path: s
     return `## ${title} — changed\n\n${compared(path, now, content)}`;
   });
   if (draft.assumed.length > 0) found.push(`## I assumed\n\n${draft.assumed.map((a) => `- ${a}`).join('\n')}`);
+  found.push(...keptTheirs(draft.clashes, nameOf));
   return found.join('\n\n');
 }
 
 /** Interfaces that are written about but don't exist yet. What is written applies once they are added under that name. */
 export const notAdded = (paths: string[], slugs: string[]) => [...new Set(paths.flatMap((path) => path.match(/^interfaces\/([^/]+)\//)?.[1] ?? []))].filter((slug) => !slugs.includes(slug));
+
+/** Names in the settings that code would look for in vain. */
+export function unknownNames(paths: string[], read: (path: string) => string | undefined, interfaces: string[], team: string[]): string[] {
+  const has = (names: string[], name: string) => names.some((n) => n.toLowerCase() === name.toLowerCase());
+  return paths.filter((path) => /(^|\/)settings\.md$/.test(path)).flatMap((path) => {
+    const named = namedIn(read(path) ?? '');
+    return [...(named.interface && !has(interfaces, named.interface) ? [`There is no interface called "${named.interface}", so nothing would be told there.`] : []),
+      ...named.people.filter((name) => !has(team, name)).map((name) => `Nobody on the team is called "${name}", so they couldn't agree to anything.`)];
+  });
+}
 
 const MOST_RULES = 20;
 const LONG_RULE = 60;

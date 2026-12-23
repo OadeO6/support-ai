@@ -1,6 +1,6 @@
 import type { Api, AssistantMessage, ImageContent, Message as AiMessage, Model, UserMessage } from '@earendil-works/pi-ai';
 import { failureKind, type Accounts } from '../accounts/index.ts';
-import type { Board, BoardEvent, Issue } from '../board/index.ts';
+import { waitKey, type Board, type BoardEvent, type Issue } from '../board/index.ts';
 import type { ChatEvent, Interface, Interfaces, Message } from '../interfaces/index.ts';
 import type { Knowledge, Words } from '../knowledge/index.ts';
 import type { Media } from '../media/index.ts';
@@ -37,6 +37,8 @@ export type EngineOptions = {
   retryMs?: number[];
   /** How long after an issue is resolved the bot looks back on it, so last words are included. */
   lookBackAfterMs?: number;
+  /** How long a change on a page can be undone there. The bot hears of it afterwards, so nobody is told of something that was taken back. */
+  undoMs?: number;
 };
 
 export type Parts = {
@@ -59,13 +61,14 @@ const textOf = (message: AssistantMessage) => message.content.flatMap((c) => (c.
 
 export function createEngine(parts: Parts, options: EngineOptions = {}) {
   const { projects, interfaces, wakeups, accounts, store, clock } = parts;
-  const { settleMs = 4_000, maxWaitMs = 15_000, compactAbove = 30_000, keepRecent = 8_000, quietMs = 6 * 3_600_000, thinking = 'low', maxSteps = 14, retryMs = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000], lookBackAfterMs = 5 * 60_000 } = options;
+  const { settleMs = 4_000, maxWaitMs = 15_000, compactAbove = 30_000, keepRecent = 8_000, quietMs = 6 * 3_600_000, thinking = 'low', maxSteps = 14, retryMs = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000], lookBackAfterMs = 5 * 60_000, undoMs = 12_000 } = options;
   const chats = new Map<string, ChatState>();
   const firing = new Set<string>();
   const working = new Set<Promise<void>>();
   /** Projects already told that the AI is unavailable. */
   const told = new Set<string>();
   const heartbeats = new Map<string, number>();
+  const boardNews = new Map<string, { before: Issue; by: string; timer: NodeJS.Timeout }>();
   let stopped = false;
   let lookingBack = false;
 
@@ -134,14 +137,25 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       store.lookBack.plan(project, `issue:${event.issue.number}`, new Date(clock.now().getTime() + lookBackAfterMs));
     }
     // Only changes people make on the dashboard are news to the bot.
-    if (event.type !== 'issue.changed' || event.change.source !== 'dashboard' || event.change.actor.kind !== 'person' || !event.issue.interfaceId) return;
-    const said: Record<string, string> = { assignee: 'who has it', status: 'its status', approvedBy: 'the approval' };
-    const fields = [...new Set(event.fields.flatMap((f) => (said[f] ? [said[f]] : f.startsWith('waiting:') ? ['what it waits for'] : f.startsWith('detail:') ? ['its details'] : [])))];
-    const chat = interfaces.get(project, event.issue.interfaceId);
-    if (!chat || fields.length === 0 || !interfaces.live(chat)) return;
+    if (event.type !== 'issue.changed' || event.change.source !== 'dashboard' || event.change.actor.kind !== 'person') return;
+    const key = `${project}|${event.issue.number}`;
+    const waiting = boardNews.get(key);
+    clearTimeout(waiting?.timer);
+    const news = { before: waiting?.before ?? event.before, by: event.change.actor.personId };
+    boardNews.set(key, { ...news, timer: setTimeout(() => { boardNews.delete(key); tellOfBoard(project, event.issue.number, news); }, undoMs) });
+  };
+  /** What someone changed on a page, once it stands. */
+  const tellOfBoard = (project: string, number: number, { before, by }: { before: Issue; by: string }) => {
+    const issue = parts.board(project).get(number);
+    const chat = issue?.interfaceId ? interfaces.get(project, issue.interfaceId) : undefined;
+    if (stopped || !issue || !chat || !interfaces.live(chat)) return;
+    const said: [string, (i: Issue) => unknown][] = [
+      ['its status', (i) => i.status], ['who has it', (i) => i.assignee], ['the approval', (i) => i.approvedBy], ['what it waits for', (i) => i.waiting.map(waitKey)], ['its details', (i) => i.details.map((d) => [d.label, d.value])],
+    ];
+    const changed = said.filter(([, of]) => JSON.stringify(of(before)) !== JSON.stringify(of(issue))).map(([name]) => name);
+    if (changed.length === 0) return;
     const people = projects.people(project);
-    const by = people.get(event.change.actor.personId)?.name ?? 'Someone';
-    state(chat).triggers.push({ source: `b${event.issue.number}`, line: `[b${event.issue.number}] On the dashboard, ${plain(by, 40)} changed ${fields.join(' and ')}. Now: ${issueLine(event.issue, people)}`, issues: [event.issue.number], messages: [] });
+    state(chat).triggers.push({ source: `b${number}`, line: `[b${number}] On the dashboard, ${plain(people.get(by)?.name ?? 'Someone', 40)} changed ${changed.join(' and ')}. Now: ${issueLine(issue, people)}`, issues: [number], messages: [] });
     schedule(chat);
   };
 
@@ -228,7 +242,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       if (material) {
         const context: RunContext = {
           project: id, chat: material.chat, interfaces, board: input.board, knowledge: input.knowledge, people: input.people, wakeups, clock, media: parts.media,
-          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, words: material.words, skills: [], records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
+          links: store.links(id), look: input.look, events: new Set(), seesImages: () => false, lookingBack: true, words: material.words, skills: [], shown: new Map(), records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
         };
         const thought = await think({
           accounts, candidates, thinking, maxSteps: maxSteps * 2, sessionId: `${id}-look-back`, system: material.system, history: [], tools: buildTools(context),
@@ -278,9 +292,10 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
         store.learned.add(project, message.id, item);
       } catch (error) { console.error('could not ask for a yes', error); }
     }
-    // In their own chat if they have one, so it isn't argued out in front of others.
+    // Only where nobody but the admin reads it, because it quotes what they wrote, perhaps about someone on the team.
     const [admin] = people.list().filter((p) => p.admin);
-    for (const problem of toAdmin) await alert(project, `About your instructions: ${problem}`, admin && chatWith(admin, chats));
+    const own = [admin && chatWith(admin, chats), chats.find((c) => c.builtIn)];
+    for (const problem of toAdmin) await sendTo(project, own, `About your instructions: ${problem}`);
   };
   const looks = (project: string, slug?: string): Looks => ({
     timeZone: validTimeZone(parts.knowledge(project).setting('time_zone', slug)), contact: (c) => interfaces.contact(project, c),
@@ -295,14 +310,18 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
 
   // ---- One run
 
-  const alert = async (project: string, message: string, first?: Interface) => {
-    const chats = interfaces.list(project).filter(interfaces.live);
-    // The admin's terminal is the last resort, so nothing is lost if the chosen chat is gone or its app is disconnected.
-    for (const chat of [first, chats.find((c) => c.id === projects.get(project)?.alertsTo), chats.find((c) => c.builtIn)]) {
+  /** The first of these places that can be reached. */
+  const sendTo = async (project: string, places: (Interface | undefined)[], text: string) => {
+    for (const chat of places) {
       if (!chat) continue;
-      try { await interfaces.send(project, chat.id, { text: message }); return; } catch (error) { console.error(`[${project}] alert not delivered to ${chat.slug}: ${message}`, error); }
+      try { await interfaces.send(project, chat.id, { text }); return; } catch (error) { console.error(`[${project}] not delivered to ${chat.slug}: ${text}`, error); }
     }
-    console.error(`[${project}] ${message}`);
+    console.error(`[${project}] ${text}`);
+  };
+  /** Trouble with the bot itself. The admin's terminal is the last resort, so nothing is lost if the chosen chat is gone or its app is disconnected. */
+  const alert = async (project: string, message: string) => {
+    const chats = interfaces.list(project).filter(interfaces.live);
+    await sendTo(project, [chats.find((c) => c.id === projects.get(project)?.alertsTo), chats.find((c) => c.builtIn)], message);
   };
 
   const run = async (chat: Interface, s: ChatState): Promise<boolean> => {
@@ -339,7 +358,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
     const context: RunContext = {
       project: id, chat, interfaces, board, knowledge, people, wakeups, clock, media: parts.media, links, look,
       events: new Set(triggers.map((t) => t.source).filter((source) => !source.startsWith('m'))),
-      seesImages: () => model?.input.includes('image') === true, lookingBack: false, words, skills, records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
+      seesImages: () => model?.input.includes('image') === true, lookingBack: false, words, skills, shown: new Map(), records: (limit) => store.runs(id, undefined, limit), learned: [], toConfirm: [], toAdmin: [],
     };
     const saw = situation({ chat, news, triggers, board, knowledge, context, look, files: files.texts });
     const prompt: UserMessage = { role: 'user', content: [
@@ -555,6 +574,7 @@ export function createEngine(parts: Parts, options: EngineOptions = {}) {
       stopped = true;
       timers.forEach(clearInterval);
       for (const s of chats.values()) clearTimeout(s.timer);
+      for (const { timer } of boardNews.values()) clearTimeout(timer);
       await Promise.all(working);
     },
     /** True while any chat is being looked at or is about to be. */

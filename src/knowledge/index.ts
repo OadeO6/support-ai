@@ -6,10 +6,10 @@ import { anyWord } from '../shared/search.ts';
 import { realClock, type Clock } from '../shared/time.ts';
 import { KINDS, levelOf, LIMITS, type Doc, type Draft, type Kind, type Knowledge, type Level, type MemoryItem, type NewItem, type Paragraph, type Place, type Playbook, type Rule } from './api.ts';
 import { changesIn, parts, together, without } from './draft.ts';
-import { checkSettings, fit, isHeading, numbered, paragraphsOf, rulesOf, settingIn, settled } from './texts.ts';
+import { checkSettings, fit, fitSettings, isHeading, numbered, paragraphsOf, rulesOf, settingIn, settled } from './texts.ts';
 
 export * from './api.ts';
-export { advice, docTitle, draftText, notAdded, sinceSeen, type TextChange } from './draft.ts';
+export { advice, docTitle, draftText, notAdded, sinceSeen, unknownNames, type TextChange } from './draft.ts';
 export { isHeading, paragraphsOf, type Clash, type Setting } from './texts.ts';
 
 export const knowledgeSchema: ModuleSchema = {
@@ -34,10 +34,12 @@ export const knowledgeSchema: ModuleSchema = {
   `, `
     ALTER TABLE drafts ADD COLUMN clashes TEXT NOT NULL DEFAULT '[]';
     ALTER TABLE drafts ADD COLUMN leftOut TEXT NOT NULL DEFAULT '[]';
+  `, `
+    CREATE TABLE marks (project TEXT NOT NULL, n INTEGER NOT NULL, path TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY (project, n), UNIQUE (project, path, text));
   `],
 };
 
-const PATH = /^(instructions|rules|settings)\.md$|^interfaces\/[a-z0-9-]+\/(instructions|rules|settings)\.md$|^reference\/[a-z0-9_-]+\.md$|^playbooks\/[a-z0-9_-]+\/SKILL\.md$/;
+const PATH = /^(instructions|rules|settings)\.md$|^interfaces\/[a-z0-9-]+\/(instructions|rules|settings)\.md$|^reference\/[a-z0-9_-]+\.md$|^playbooks\/[^/\s.][^/\s]*\/SKILL\.md$/;
 const isRules = (path: string) => /(^|\/)rules\.md$/.test(path);
 const isSettings = (path: string) => /(^|\/)settings\.md$/.test(path);
 /** Kinds where there is only ever one item in a place. */
@@ -58,19 +60,28 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
   const read = (path: string) => doc(path)?.content || undefined;
   const checkPath = (path: string) => { if (!PATH.test(path)) throw new Refused(`"${path}" isn't a place instructions can be kept. There are "instructions.md", "rules.md" and "settings.md", the same under "interfaces/<short name>/", and "reference/<name>.md".`); };
   const tidyText = (path: string, content: string) => {
-    const text = isSettings(path) ? checkSettings(content, path.includes('/')) : content.trim();
+    const text = isSettings(path) ? checkSettings(content, path.includes('/')) : content.replace(/^(\s*\n)+/, '').trimEnd();
     return text ? `${text}\n` : '';
   };
-  /** Numbers are never used twice in a project, not even after a rule is gone. */
-  const withNumbers = (path: string, content: string) => {
+  /**
+   * A number means one rule for good. It stays with a rule that is rewritten in place, comes back only with the same words, and
+   * is never given to another rule, not even after the first is gone. A draft's new rules get theirs once it is accepted.
+   */
+  const withNumbers = (path: string, content: string, isDraft = false) => {
     if (!isRules(path) || !content) return content;
-    const ever = (db.prepare("SELECT path, content FROM docs WHERE project = ? AND (path = 'rules.md' OR path LIKE 'interfaces/%/rules.md')").all(project) as { path: string; content: string }[])
-      .flatMap((d) => rulesOf(d.content).flatMap((r) => ('number' in r && r.number !== null ? [{ path: d.path, number: r.number }] : [])));
+    const ever = (db.prepare("SELECT path, content FROM docs WHERE project = ? AND (path = 'rules.md' OR path LIKE 'interfaces/%/rules.md') ORDER BY version DESC").all(project) as { path: string; content: string }[])
+      .flatMap((d) => rulesOf(d.content).flatMap((r) => ('number' in r && r.number !== null ? [{ path: d.path, number: r.number, text: r.text }] : [])));
+    const here = ever.filter((e) => e.path === path);
+    const now = new Set(rulesOf(read(path) ?? '').flatMap((r) => ('number' in r && r.number !== null ? [r.number] : [])));
     let last = Math.max(0, ...ever.map((e) => e.number));
-    return `${numbered(content, (n) => ever.some((e) => e.path === path && e.number === n), () => ++last)}\n`;
+    return `${numbered(content, {
+      holds: (number, text) => now.has(number) || here.some((e) => e.number === number && e.text === text),
+      known: (text) => here.find((e) => e.text === text)?.number,
+      ...(!isDraft && { next: () => ++last }),
+    })}\n`;
   };
   /** What the admin sees: the draft, and what is in effect now where it would change something. */
-  const picture = (docs: Record<string, string>, assumed: string[]): string => JSON.stringify({ docs: Object.fromEntries(Object.keys(docs).sort().map((path) => [path, docs[path]])), assumed, over: Object.fromEntries(Object.keys(docs).sort().map((path) => [path, read(path) ?? ''])) });
+  const picture = ({ docs, assumed, clashes }: Pick<Draft, 'docs' | 'assumed' | 'clashes'>): string => JSON.stringify({ docs: Object.fromEntries(Object.keys(docs).sort().map((path) => [path, docs[path]])), assumed, clashes, over: Object.fromEntries(Object.keys(docs).sort().map((path) => [path, read(path) ?? ''])) });
 
   const keep = (draft: Pick<Draft, 'docs' | 'assumed' | 'notes' | 'clashes' | 'leftOut'>) => db.prepare(`INSERT INTO drafts (project, docs, assumed, notes, clashes, leftOut, at) VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (project) DO UPDATE SET docs = excluded.docs, assumed = excluded.assumed, notes = excluded.notes, clashes = excluded.clashes, leftOut = excluded.leftOut, at = excluded.at`)
@@ -83,11 +94,26 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
     const content = draft?.docs[path];
     if (!draft || content === undefined) return;
     if (content === '') return;
-    const { text, clashes } = fit(parts(path, before), parts(path, content), parts(path, after));
-    const fitted = tidyText(path, together(path, text));
+    const { text, clashes } = (isSettings(path) ? fitSettings : fit)(parts(path, before), parts(path, content), parts(path, after));
+    const fitted = withNumbers(path, tidyText(path, together(path, text)), true);
     const docs = { ...draft.docs, [path]: fitted };
     if (sameText(path, after, fitted)) delete docs[path];
     keep({ ...draft, docs, clashes: [...draft.clashes, ...clashes.map((c) => ({ path, ...c }))] });
+  };
+
+  /** Writing a text again settles a clash in it only when it changes the admin's paragraph, or brings back what they took out. */
+  const settles = (path: string, text: string, { hand, draft }: Draft['clashes'][number]) => {
+    const has = new Set(parts(path, text));
+    return hand.length > 0 ? !hand.every((part) => has.has(part)) : draft.some((part) => has.has(part));
+  };
+
+  /** A paragraph keeps its mark for as long as its words stay, so a mark in an older conversation never points to other words. */
+  const mark = (path: string, text: string): string => {
+    const find = () => (db.prepare('SELECT n FROM marks WHERE project = ? AND path = ? AND text = ?').get(project, path, text) as { n: number } | undefined)?.n;
+    const known = find();
+    if (known !== undefined) return `§${known}`;
+    db.prepare('INSERT OR IGNORE INTO marks SELECT ?, COALESCE(MAX(n), 0) + 1, ?, ? FROM marks WHERE project = ?').run(project, path, text, project);
+    return `§${find()}`;
   };
 
   const toItem = (row: any): MemoryItem => {
@@ -190,41 +216,53 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
       if (!row) return undefined;
       const docs = JSON.parse(row.docs) as Draft['docs'];
       const assumed = JSON.parse(row.assumed) as string[];
-      const shown = row.shown ? JSON.parse(row.shown) as { docs: Draft['docs']; assumed: string[]; over: Record<string, string> } : null;
+      const clashes = JSON.parse(row.clashes) as Draft['clashes'];
+      const shown = row.shown ? JSON.parse(row.shown) as Pick<Draft, 'docs' | 'assumed'> & { clashes?: Draft['clashes']; over: Record<string, string> } : null;
       const stands = shown !== null && Object.entries(shown.over).every(([path, content]) => (read(path) ?? '') === content);
-      const exactly = picture(docs, assumed);
+      const exactly = picture({ docs, assumed, clashes });
       return {
-        docs, assumed, notes: row.notes, clashes: JSON.parse(row.clashes), leftOut: JSON.parse(row.leftOut), at: row.at,
-        shownIn: row.shown === exactly ? row.shownIn : null, seen: stands ? { docs: shown.docs, assumed: shown.assumed } : null,
+        docs, assumed, notes: row.notes, clashes, leftOut: JSON.parse(row.leftOut), at: row.at,
+        shownIn: row.shown === exactly ? row.shownIn : null, seen: stands ? { docs: shown.docs, assumed: shown.assumed, clashes: shown.clashes ?? [] } : null,
         stamp: createHash('sha256').update(exactly).digest('hex').slice(0, 16),
       };
     },
     saveDraft({ docs = {}, assumed, notes }) {
       const current = self.draft();
       const all = { ...current?.docs };
+      let clashes = current?.clashes ?? [];
       for (const [path, content] of Object.entries(docs)) {
         checkPath(path);
-        const text = content === null ? null : tidyText(path, content);
+        const text = content === null ? null : withNumbers(path, tidyText(path, content), true);
         if (text === null || sameText(path, read(path) ?? '', text)) delete all[path]; else all[path] = text;
+        clashes = clashes.filter((c) => c.path !== path || (text !== null && !settles(path, text, c)));
       }
-      keep({ docs: all, assumed: assumed ?? current?.assumed ?? [], notes: notes?.trim() ?? current?.notes ?? '',
-        // Once the bot has written a text again, what clashed in it has been dealt with.
-        clashes: (current?.clashes ?? []).filter((c) => !(c.path in docs)), leftOut: current?.leftOut ?? [] });
+      keep({ docs: all, assumed: assumed ?? current?.assumed ?? [], notes: notes?.trim() ?? current?.notes ?? '', clashes, leftOut: current?.leftOut ?? [] });
       return self.draft()!;
     },
-    draftShown(message) {
+    draftShown(message, stamp) {
       const draft = self.draft();
-      if (draft) db.prepare('UPDATE drafts SET shown = ?, shownIn = ? WHERE project = ?').run(picture(draft.docs, draft.assumed), message, project);
+      if (!draft || draft.stamp !== stamp) return false;
+      db.prepare('UPDATE drafts SET shown = ?, shownIn = ? WHERE project = ?').run(picture(draft), message, project);
+      return true;
     },
     acceptDraft(change, stamp) {
       const draft = self.draft();
       if (!person(change)?.admin) throw new Refused('Only the project admin can accept a draft.');
       if (!draft || Object.keys(draft.docs).length === 0) throw new Refused('There is nothing in the draft to accept.');
-      const said = change.source?.match(/^m(\d+)$/)?.[1];
-      if (said && draft.shownIn === null) throw new Refused("They haven't seen the draft as it is now. Show it first, then ask.");
-      if (said && Number(said) <= Number(draft.shownIn!.slice(1))) throw new Refused('That was said before they saw the draft. Wait for their answer to it.');
+      if (stamp === undefined) {
+        const [, said, reacted] = change.source?.match(/^m(\d+)(\/[pc]\d+)?$/) ?? [];
+        if (!said) throw new Refused("Accepting a draft needs the admin's own answer to it.");
+        if (draft.shownIn === null) throw new Refused("They haven't seen the draft as it is now. Show it first, then ask.");
+        const shown = Number(draft.shownIn.slice(1));
+        if (reacted ? Number(said) !== shown : Number(said) <= shown) throw new Refused(reacted ? "That reaction isn't on the message that showed the draft. Wait for their answer to it." : 'That was said before they saw the draft. Wait for their answer to it.');
+      }
       checkStamp(draft, stamp);
-      db.transaction(() => { self.dropDraft(change); self.load(draft.docs, change); }).immediate();
+      db.transaction(() => {
+        self.dropDraft(change);
+        self.load(draft.docs, change);
+        // So what they took out isn't proposed to them again next time.
+        if (draft.leftOut.length > 0) keep({ docs: {}, assumed: [], notes: '', clashes: [], leftOut: draft.leftOut });
+      }).immediate();
       return Object.keys(draft.docs).sort();
     },
     draftChanges: () => Object.entries(self.draft()?.docs ?? {}).sort(([a], [b]) => Number(a.includes('/')) - Number(b.includes('/')) || a.localeCompare(b)).flatMap(([path, content]) => changesIn(path, read(path) ?? '', content)),
@@ -238,7 +276,7 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
       const left = changesIn(path, now, content)[index];
       const text = without(path, now, content, index);
       if (!left || text === undefined) throw new Refused('That is no longer in the draft.');
-      const tidy = tidyText(path, text);
+      const tidy = withNumbers(path, tidyText(path, text), true);
       const docs = { ...draft.docs, [path]: tidy };
       if (sameText(path, now, tidy)) delete docs[path];
       keep({ ...draft, docs, leftOut: [...draft.leftOut, { path, was: left.was, now: left.now }].slice(-10) });
@@ -250,11 +288,10 @@ export function openKnowledge(db: Db, project: string, people: People, clock: Cl
 
     words(slugs) {
       const docs = self.docs().filter((d) => /(^|\/)(instructions|rules)\.md$/.test(d.path)).sort((a, b) => Number(a.path.includes('/')) - Number(b.path.includes('/')) || a.path.localeCompare(b.path));
-      // Counted over the whole project, so a mark means the same words in every interface.
-      let n = 0;
       const holds = ({ path }: { path: string }) => slugs === undefined || !path.includes('/') || slugs.some((slug) => path.startsWith(`interfaces/${slug}/`));
       return {
-        paragraphs: docs.filter((d) => !isRules(d.path)).flatMap(({ path, content }) => paragraphsOf(content).filter((text) => !isHeading(text)).map((text): Paragraph => ({ id: `§${++n}`, path, text }))).filter(holds),
+        paragraphs: docs.filter((d) => !isRules(d.path)).flatMap(({ path, content }) => paragraphsOf(content).filter((text) => !isHeading(text))// Marked over the whole project, so a mark means the same words in every interface.
+          .map((text): Paragraph => ({ id: mark(path, text), path, text }))).filter(holds),
         rules: docs.filter((d) => isRules(d.path) && holds(d)).flatMap(({ path, content }) => rulesOf(content).flatMap((r): Rule[] => ('text' in r ? [{ id: `R${r.number}`, text: r.text, path }] : []))),
       };
     },

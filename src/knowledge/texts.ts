@@ -1,40 +1,66 @@
 // The admin's texts as code sees them: paragraphs, numbered rules and a few settings. People write freely; nothing here asks for a form.
 import { Refused } from '../shared/change.ts';
+import { blocks, FENCE } from '../shared/blocks.ts';
 import { kept } from '../shared/diff.ts';
 import { duration, minuteOfDay } from '../shared/time.ts';
 
-/** Blocks between empty lines, in order. A list keeps its items together, except where each item stands alone, as in a rule set. */
-export const blocks = (content: string): string[] => content.replace(/\r/g, '').trim().split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
 export const isHeading = (block: string) => /^#{1,6} /.test(block) && !block.includes('\n');
 
 /** A heading written directly above its text is still a heading of its own. */
 export const paragraphsOf = (content: string): string[] => blocks(content).flatMap((block) => {
   const [first, ...rest] = block.split('\n');
-  return isHeading(first!) && rest.length > 0 ? [first!.trim(), ...blocks(rest.join('\n'))] : [block];
+  return isHeading(first!) && rest.length > 0 ? [first!.trimEnd(), ...blocks(rest.join('\n'))] : [block];
 });
 
 // ---- Rules. Each paragraph or list item is one, and starts with the number code gave it, such as **R4**.
 
 const NUMBER = /^\*\*R(\d+)\*\*\s*/;
+const ITEM = /^(\s*)(?:[-*+]|\d+[.)]) /;
 export type RuleText = { number: number | null; text: string };
 
-export function rulesOf(content: string): (RuleText | { heading: string })[] {
-  return paragraphsOf(content).flatMap((block): (RuleText | { heading: string })[] => {
-    if (isHeading(block)) return [{ heading: block }];
-    const lines = block.split('\n');
-    const items = lines.every((line) => /^\s*([-*]|\d+[.)]) /.test(line)) ? lines.map((line) => line.replace(/^\s*([-*]|\d+[.)]) /, '')) : [block];
-    return items.map((item) => { const [mark, number] = item.match(NUMBER) ?? []; return { number: number ? Number(number) : null, text: item.slice(mark?.length ?? 0).trim() }; }).filter((r) => r.text);
-  });
+/** The items of a list. What is indented under an item belongs to it, so an exception never becomes a rule of its own. */
+function itemsOf(block: string): string[] {
+  const outer = block.match(ITEM)![1]!.length;
+  const items: string[][] = [];
+  let inside = 0; let fenced = false;
+  for (const line of block.split('\n')) {
+    const item = fenced ? null : line.match(ITEM);
+    if (item && item[1]!.length <= outer) { inside = item[0].length; items.push([line.slice(inside)]); }
+    else items.at(-1)!.push(line.slice(0, inside).trim() ? line.trimStart() : line.slice(inside));
+    if (FENCE.test(line)) fenced = !fenced;
+  }
+  return items.map((lines) => lines.join('\n'));
 }
 
-/** Gives every rule its number. One is kept only where it already belonged to this text, so a number always means the same rule. */
-export function numbered(content: string, belongs: (number: number) => boolean, next: () => number): string {
+export function rulesOf(content: string): (RuleText | { heading: string })[] {
+  const found: ((RuleText & { listed: boolean }) | { heading: string })[] = [];
+  for (const block of paragraphsOf(content)) {
+    if (isHeading(block)) { found.push({ heading: block }); continue; }
+    const last = found.at(-1);
+    const listed = ITEM.test(block);
+    // "Never:" followed by a list is one rule. Cut apart, its items would say the opposite.
+    if (last && 'text' in last && (/^\s{2,}/.test(block) || (listed && !last.listed && last.text.endsWith(':')))) { last.text += `\n\n${block}`; continue; }
+    for (const item of listed ? itemsOf(block) : [block]) {
+      const [mark, number] = item.trim().match(NUMBER) ?? [];
+      const text = item.trim().slice(mark?.length ?? 0).trim();
+      if (text) found.push({ number: number ? Number(number) : null, text, listed });
+    }
+  }
+  return found.map((rule) => ('heading' in rule ? rule : { number: rule.number, text: rule.text }));
+}
+
+/**
+ * Gives every rule its number. One written by hand counts only if `holds` says it belongs to that rule, and a rule that lost
+ * its mark gets back the number `known` for its words. Without `next`, a new rule stays without one.
+ */
+export function numbered(content: string, { holds, known, next }: { holds: (number: number, text: string) => boolean; known: (text: string) => number | undefined; next?: () => number }): string {
   const taken = new Set<number>();
-  return rulesOf(content).map((rule) => {
+  const take = (number: number | null | undefined) => { if (number === null || number === undefined || taken.has(number)) return undefined; taken.add(number); return number; };
+  const rules = rulesOf(content).map((rule) => ('heading' in rule ? rule : { ...rule, keeps: rule.number !== null && holds(rule.number, rule.text) ? take(rule.number) : undefined }));
+  return rules.map((rule) => {
     if ('heading' in rule) return rule.heading;
-    const number = rule.number !== null && belongs(rule.number) && !taken.has(rule.number) ? rule.number : next();
-    taken.add(number);
-    return `**R${number}** ${rule.text}`;
+    const number = rule.keeps ?? take(known(rule.text)) ?? next?.();
+    return `${number === undefined ? '' : `**R${number}** `}${rule.text}`;
   }).join('\n\n');
 }
 
@@ -42,9 +68,10 @@ export function numbered(content: string, belongs: (number: number) => boolean, 
 
 const off = (value: string) => /^(none|off|never|no)$/i.test(value);
 const isTime = (value: string) => minuteOfDay(value) !== undefined;
+const isRange = (value: string) => { const ends = value.split(/\s+to\s+|\s*-\s*/); return ends.length === 2 && ends.every(isTime); };
 const SETTINGS = {
   time_zone: { name: 'Time zone', example: 'Africa/Lagos', own: true, valid: (v: string) => { try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } } },
-  quiet_hours: { name: 'Quiet hours', example: '10pm to 7am, or none', own: true, valid: (v: string) => off(v) || v.split(/\s+to\s+|\s*-\s*/).filter(isTime).length === 2 },
+  quiet_hours: { name: 'Quiet hours', example: '10pm to 7am, or none', own: true, valid: (v: string) => off(v) || isRange(v) },
   look_over: { name: 'Look over open issues', example: 'every 30 minutes, or off', own: false, valid: (v: string) => off(v) || duration(v) !== undefined },
   look_back: { name: 'Look back over the day', example: '10pm, or off', own: false, valid: (v: string) => off(v) || isTime(v) },
   tell_team: { name: 'Tell the team in', example: "an interface's name", own: false, valid: () => true },
@@ -72,14 +99,23 @@ export const settled = (values: (string | undefined)[], setting: Setting): strin
 /** Code obeys these, so a line it can't read is refused at once and doesn't fail quietly later. */
 export function checkSettings(content: string, forInterface: boolean): string {
   const usable = Object.values(SETTINGS).filter((s) => !forInterface || s.own);
+  const seen = new Set<string>();
   return content.split('\n').filter((line) => line.trim()).map((line) => {
     const found = lineOf(line);
     const setting = usable.find((s) => s.name.toLowerCase() === found?.name.toLowerCase());
     if (!found || !setting) throw new Refused(`"${line.trim()}" isn't a setting${forInterface ? ' of one interface' : ''}. There are: ${usable.map((s) => `"${s.name}: ${s.example}"`).join(', ')}.`);
     if (!found.value || !setting.valid(found.value)) throw new Refused(`"${setting.name}" can't be "${found.value}". Write it like "${setting.example}".`);
+    // Code would obey the first and people would believe the other.
+    if (seen.has(setting.name)) throw new Refused(`"${setting.name}" is there twice. Keep one.`);
+    seen.add(setting.name);
     return `${setting.name}: ${found.value}`;
   }).join('\n');
 }
+/** Names of interfaces and people that settings point to, for checking whether they exist. */
+export const namedIn = (content: string) => ({
+  interface: settingIn(content, 'tell_team'),
+  people: (settingIn(content, 'may_agree') ?? '').split(/,|\band\b/).map((name) => name.trim()).filter((name) => name && !off(name)),
+});
 
 // ---- Fitting a draft onto a text the admin changed meanwhile
 
@@ -100,7 +136,9 @@ export function steps(before: string[], after: string[]): Step[] {
     while (i < before.length && where[i] === -1) was.push(before[i++]!);
     const until = i < before.length ? where[i]! : after.length;
     while (j < until) now.push(after[j++]!);
-    found.push({ was, now, same: false, heading });
+    // Neighbouring paragraphs that were each changed are separate changes.
+    if (was.length === now.length) for (const [n, text] of was.entries()) found.push({ was: [text], now: [now[n]!], same: false, heading });
+    else found.push({ was, now, same: false, heading });
     const last = now.filter(isHeading).at(-1);
     if (last) heading = last;
   }
@@ -116,9 +154,7 @@ function edits(base: string[], side: string[]): Edit[] {
   return steps(base, side).flatMap(({ was, now, same }) => {
     const from = at;
     at += was.length;
-    if (same) return [];
-    // Neighbouring paragraphs that were each changed are separate changes.
-    return was.length === now.length ? was.map((_, i) => ({ from: from + i, to: from + i + 1, now: [now[i]!] })) : [{ from, to: at, now }];
+    return same ? [] : [{ from, to: at, now }];
   });
 }
 /** Adding something right beside a change is not a clash. Changing the same paragraph is, and so is adding in the middle of what was taken out. */
@@ -161,4 +197,20 @@ export function fit(base: string[], draft: string[], hand: string[]): { text: st
     if (new Set(group.map((g) => g.by)).size > 1 && theirs.join('\n\n') !== ours.join('\n\n')) clashes.push({ was: base.slice(range.from, range.to), hand: theirs, draft: ours });
   }
   return { text: [...text, ...base.slice(at)], clashes };
+}
+
+/** The same for settings, where a line is found by its name and its place means nothing. */
+export function fitSettings(base: string[], draft: string[], hand: string[]): { text: string[]; clashes: Clash[] } {
+  const nameIn = (line: string) => lineOf(line)?.name.toLowerCase() ?? line;
+  const [was, ours, theirs] = [base, draft, hand].map((lines) => new Map(lines.map((line) => [nameIn(line), line]))) as [Map<string, string>, Map<string, string>, Map<string, string>];
+  const clashes: Clash[] = [];
+  const list = (line: string | undefined) => (line === undefined ? [] : [line]);
+  const text = [...new Set([...theirs.keys(), ...ours.keys()])].flatMap((name) => {
+    const [before, mine, own] = [was.get(name), ours.get(name), theirs.get(name)];
+    if (mine === before || mine === own) return list(own);
+    if (own === before) return list(mine);
+    clashes.push({ was: list(before), hand: list(own), draft: list(mine) });
+    return list(own);
+  });
+  return { text, clashes };
 }

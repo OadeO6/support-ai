@@ -4,10 +4,10 @@ import type { Db, ModuleSchema } from '../shared/db.ts';
 import { forPeople, sameName, slugOf } from '../shared/names.ts';
 import { realClock, type Clock } from '../shared/time.ts';
 import type { Board, BoardEvent, Detail, Issue, IssueFile, IssuePatch, LogEntry, NewDetail, NewIssue, NewWait, Note, Wait } from './api.ts';
-import { fieldsOf, findDetail, findWait, putBack, rewritten } from './parts.ts';
+import { fieldsOf, findDetail, findWaits, putBack, rewritten, waitKey, waitName } from './parts.ts';
 
 export type * from './api.ts';
-export { readable } from './parts.ts';
+export { findWaits, readable, waitKey, waitName } from './parts.ts';
 
 export const boardSchema: ModuleSchema = {
   module: 'board',
@@ -84,9 +84,10 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
     const person = wordOf(change);
     return person !== undefined && people.get(person)?.team === true;
   };
-  /** `asks` in the log says what kind of thing a message of the bot's asked for. */
-  const asked = (issue: number, wait: Pick<Wait, 'kind' | 'since'>) => {
-    const { asked, lastAsked } = db.prepare("SELECT COUNT(*) AS asked, MAX(at) AS lastAsked FROM board_log WHERE project = ? AND issue = ? AND action = 'said' AND at >= ? AND json_extract(after, '$.asks') = ?").get(project, issue, wait.since, wait.kind) as { asked: number; lastAsked: string | null };
+  /** `asks` in the log holds the key of each wait that a message of the bot's asked for. */
+  const asked = (issue: number, wait: Pick<Wait, 'kind' | 'what' | 'who' | 'since'>) => {
+    const { asked, lastAsked } = db.prepare(`SELECT COUNT(*) AS asked, MAX(at) AS lastAsked FROM board_log, json_each(after, '$.asks') AS ask
+      WHERE project = ? AND issue = ? AND action = 'said' AND at >= ? AND ask.value = ?`).get(project, issue, wait.since, waitKey(wait)) as { asked: number; lastAsked: string | null };
     return { asked, lastAsked };
   };
   const toIssue = (row: Row): Issue => {
@@ -112,14 +113,16 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
   };
 
   type Entry = { action: string; field?: string; before?: unknown; after?: unknown };
-  const write = (issue: number, entries: Entry[], change: Change) => {
-    const next = db.prepare('SELECT COALESCE(MAX(id), 0) + 1 AS id FROM board_log').get() as { id: number };
+  /** Everything saved with the same `batch` is one change. Returns it, so a second issue can be part of the same change. */
+  const write = (issue: number, entries: Entry[], change: Change, batch?: number): number => {
+    const next = batch ?? (db.prepare('SELECT COALESCE(MAX(id), 0) + 1 AS id FROM board_log').get() as { id: number }).id;
     const insert = db.prepare('INSERT INTO board_log (batch, project, issue, at, change, action, field, before, after) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
     const at = now();
     for (const e of entries) {
-      insert.run(next.id, project, issue, at, JSON.stringify(change), e.action, e.field ?? null,
+      insert.run(next, project, issue, at, JSON.stringify(change), e.action, e.field ?? null,
         JSON.stringify(e.before ?? null), JSON.stringify(e.after ?? null));
     }
+    return next;
   };
   const COLUMNS = ['title', 'description', 'labels', 'submitterId', 'submitterName', 'details', 'waiting', 'status', 'closeReason', 'duplicateOf', 'assignee', 'helpers', 'approvedBy', 'urgent', 'resolution', 'version', 'updatedAt'];
   const params = (issue: Issue) => ({
@@ -143,11 +146,17 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
   const labelsInUse = () => counted(everyIssue().map((i) => i.labels));
   /** Those still missing count too, so a detail gets the name it was asked for by. */
   const detailLabelsInUse = () => counted(everyIssue().map((i) => [...i.details.map((d) => d.label), ...i.waiting.flatMap((w) => (w.kind === 'detail' ? [w.what] : []))]));
-  const spelled = (name: string, inUse: () => { label: string }[], most: number) => {
+  type InUse = { labels: () => { label: string }[]; details: () => { label: string }[] };
+  /** Read at most once for each change, however many labels it has. */
+  const inUse = (): InUse => {
+    let labels: { label: string }[] | undefined; let details: { label: string }[] | undefined;
+    return { labels: () => (labels ??= labelsInUse()), details: () => (details ??= detailLabelsInUse()) };
+  };
+  const spelled = (name: string, known: () => { label: string }[], most: number) => {
     const label = forPeople(name);
     if (!label || !slugOf(label)) throw new Refused('A label needs at least one word.');
     if (label.length > most) throw new Refused(`"${label.slice(0, 50)}…" is too long for a label. Use one to four words.`);
-    return inUse().find((known) => sameName(known.label, label))?.label ?? label;
+    return known().find((k) => sameName(k.label, label))?.label ?? label;
   };
   const nameOf = (person: string) => people.get(person)?.name ?? 'Someone on the team';
 
@@ -157,33 +166,49 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
 
   const writer = (change: Change) => (change.actor.kind === 'person' ? change.actor.personId : null);
 
-  const setDetails = (issue: Issue, list: NewDetail[], change: Change) => {
+  const setDetails = (issue: Issue, list: NewDetail[], change: Change, known: InUse) => {
     for (const { label: given, value: raw, from, team } of list) {
       const old = findDetail(issue, given);
-      const label = old?.label ?? spelled(given, detailLabelsInUse, MAX.label);
+      const label = old?.label ?? spelled(given, known.details, MAX.label);
       const value = raw.trim();
       if (!value) throw new Refused(`"${label}" has no value. If it is still missing, note it as needed.`);
       if (value.length > MAX.value) throw new Refused(`"${label}" is too long for a detail. Put it in the description.`);
-      if (old && old.by !== null && writer(change) === null && !isTeam(change) && old.value !== value) throw new Refused(`${nameOf(old.by)} set "${label}" to "${old.value}". If it may be wrong, ask the team.`);
+      const settledBy = old && (old.confirmedBy ?? old.by);
+      if (settledBy && !isTeam(change)) {
+        if (old.value !== value) throw new Refused(`${nameOf(settledBy)} ${old.confirmedBy ? 'confirmed' : 'set'} "${label}" as "${old.value}". If it may be wrong, ask the team.`);
+        if (old.team && team === false) throw new Refused(`"${label}" is only for the team. Only they can change that.`);
+      }
       const detail: Detail = old?.value === value ? { ...old, team: team ?? old.team } : { label, value, from: from ?? null, by: writer(change), team: team ?? old?.team ?? false, confirmedBy: null, at: now() };
       issue.details = old ? issue.details.map((d) => (d === old ? detail : d)) : [...issue.details, detail];
       issue.waiting = issue.waiting.filter((w) => !(w.kind === 'detail' && sameName(w.what, label)));
     }
   };
-  const addWaits = (issue: Issue, list: NewWait[]) => {
-    for (const { kind, what: given, who } of list) {
-      const what = kind === 'detail' ? spelled(given, detailLabelsInUse, MAX.label) : given.trim();
+  const addWaits = (issue: Issue, list: NewWait[], known: InUse) => {
+    for (const { kind: named, what: given, who: from } of list) {
+      // Whatever it is called for, an approval is the one thing only the team can clear.
+      const kind = sameName(given, 'Approval') ? 'approval' : named;
+      const what = kind === 'detail' ? spelled(given, known.details, MAX.label) : given.trim();
       if (!what || what.length > MAX.what) throw new Refused('Say in a few words what is awaited.');
       if (kind === 'detail' && findDetail(issue, what)) throw new Refused(`"${what}" is already known: "${findDetail(issue, what)!.value}". If that is wrong, remove it first.`);
-      const old = findWait(issue, what);
-      if (old) { if (who !== undefined && who !== old.who) issue.waiting = issue.waiting.map((w) => (w === old ? { ...w, who } : w)); continue; }
-      issue.waiting = [...issue.waiting, { kind, what, who: who ?? null, since: now(), asked: 0, lastAsked: null }];
+      const wait: Wait = { kind, what, who: from ?? null, since: now(), asked: 0, lastAsked: null };
+      // Said again, perhaps with who it depends on, which wasn't known before.
+      const old = issue.waiting.find((w) => waitKey(w) === waitKey(wait)) ?? issue.waiting.find((w) => w.kind === kind && sameName(w.what, what) && (w.who === null || wait.who === null));
+      if (old) { if (wait.who !== null && wait.who !== old.who) issue.waiting = issue.waiting.map((w) => (w === old ? { ...w, who: wait.who } : w)); continue; }
+      issue.waiting = [...issue.waiting, wait];
     }
+  };
+  /** The one wait meant by these words. Undefined when this same change has ended it already. */
+  const oneWait = (before: Issue, after: Issue, words: string): Wait | undefined => {
+    const found = findWaits(after.waiting, words);
+    if (found.length > 1) throw new Refused(`Several are awaited in those words: ${found.map((w) => `"${waitName(w)}"`).join(' and ')}. Say which.`);
+    if (found.length === 0 && findWaits(before.waiting, words).length === 0) throw new Refused(`#${before.number} isn't waiting for "${words}".`);
+    return found[0];
   };
 
   /** Applies the board's rules and returns the issue as it should become. */
   const decide = (before: Issue, patch: IssuePatch, change: Change): Issue => {
     const after: Issue = { ...before };
+    const known = inUse();
     for (const field of SIMPLE) if (patch[field] !== undefined) Object.assign(after, { [field]: patch[field] });
 
     after.title = after.title.trim();
@@ -194,35 +219,37 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
       after.description = rewritten(before.description, patch.description, writer(change), nameOf);
     }
     if (patch.labels !== undefined) {
-      after.labels = patch.labels.map((l) => spelled(l, labelsInUse, MAX.label)).filter((l, i, all) => all.findIndex((other) => sameName(l, other)) === i);
+      after.labels = patch.labels.map((l) => spelled(l, known.labels, MAX.label)).filter((l, i, all) => all.findIndex((other) => sameName(l, other)) === i);
       if (after.labels.length > MAX.labels) throw new Refused(`At most ${MAX.labels} labels, so they still mean something.`);
     }
     for (const label of patch.details?.remove ?? []) {
       const old = findDetail(after, label);
       if (!old) throw new Refused(`#${before.number} has no detail "${label}".`);
-      if (old.by !== null && writer(change) === null && !isTeam(change)) throw new Refused(`${nameOf(old.by)} added "${old.label}". Only the team can remove it.`);
+      if ((old.by ?? old.confirmedBy) !== null && !isTeam(change)) throw new Refused(`${nameOf((old.by ?? old.confirmedBy)!)} ${old.by ? 'added' : 'confirmed'} "${old.label}". Only the team can remove it.`);
       after.details = after.details.filter((d) => d !== old);
     }
-    setDetails(after, patch.details?.set ?? [], change);
+    setDetails(after, patch.details?.set ?? [], change, known);
     for (const label of patch.details?.confirm ?? []) {
       const old = findDetail(after, label);
       if (!old) throw new Refused(`#${before.number} has no detail "${label}".`);
       if (!isTeam(change)) throw new Refused('Only a team member can confirm a detail.');
       after.details = after.details.map((d) => (d === old ? { ...d, confirmedBy: wordOf(change)! } : d));
     }
-    for (const what of patch.waiting?.end ?? []) {
-      const old = findWait(after, what);
-      if (!old) throw new Refused(`#${before.number} isn't waiting for "${what}".`);
+    for (const words of patch.waiting?.end ?? []) { const old = oneWait(before, after, words); after.waiting = after.waiting.filter((w) => w !== old); }
+    for (const words of patch.waiting?.approved ?? []) {
+      const old = oneWait(before, after, words);
+      if (old && old.kind !== 'approval') throw new Refused(`"${words}" is not an approval.`);
       after.waiting = after.waiting.filter((w) => w !== old);
+      after.approvedBy = wordOf(change) ?? null;
     }
-    addWaits(after, patch.waiting?.add ?? []);
-    if (patch.approval === 'needed' && !after.waiting.some((w) => w.kind === 'approval')) addWaits(after, [{ kind: 'approval', what: 'Approval' }]);
+    addWaits(after, patch.waiting?.add ?? [], known);
+    if (patch.approval === 'needed' && !after.waiting.some((w) => w.kind === 'approval')) addWaits(after, [{ kind: 'approval', what: 'Approval' }], known);
     if (patch.approval === 'approved' || patch.approval === 'none') {
       after.waiting = after.waiting.filter((w) => w.kind !== 'approval');
       after.approvedBy = patch.approval === 'approved' ? wordOf(change) ?? null : null;
     }
     // A new request for approval says nothing about the one that was given.
-    if (after.waiting.some((w) => w.kind === 'approval' && !before.waiting.includes(w))) after.approvedBy = null;
+    if (after.waiting.some((w) => w.kind === 'approval' && !before.waiting.some((b) => b.kind === 'approval' && sameName(b.what, w.what)))) after.approvedBy = null;
 
     if (open(after.status)) {
       after.status = after.assignee ? 'in_progress' : 'new';
@@ -247,19 +274,21 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
     for (const id of newMembers) checkMember(id as string);
 
     after.approval = approvalOf(after);
-    const allowed = before.waiting.some((w) => w.kind === 'approval' && !after.waiting.some((x) => x.what === w.what));
+    /** Gone, not just told more exactly who it depends on. */
+    const ended = (kind: Wait['kind']) => before.waiting.filter((w) => w.kind === kind).length > after.waiting.filter((w) => w.kind === kind && before.waiting.some((b) => b.kind === kind && sameName(b.what, w.what) && (b.who === w.who || b.who === null))).length;
 
     const needsTeam =
       !same(after.assignee, before.assignee) || !same(after.helpers, before.helpers) ? 'assign an issue' :
       after.status !== before.status && after.status === 'resolved' ? 'resolve an issue' :
       after.status !== before.status && after.status === 'closed' ? 'close an issue' :
-      allowed || (after.approval !== before.approval && (before.approval !== 'none' || after.approval === 'approved')) ? 'clear or approve the approval tag' : null;
+      ended('approval') || (after.approval !== before.approval && (before.approval !== 'none' || after.approval === 'approved')) ? 'clear or approve the approval tag' :
+      ended('other') ? 'say that this is no longer awaited' : null;
     if (needsTeam && !isTeam(change)) throw new Refused(`Only a team member can ${needsTeam}. Point to a team member's message that says so, or ask the team.`);
     return after;
   };
 
   const announceChange = (before: Issue, after: Issue, fields: string[], change: Change) => {
-    announce({ type: 'issue.changed', issue: after, fields, change });
+    announce({ type: 'issue.changed', issue: after, before, fields, change });
     if (before.status !== after.status) {
       if (after.status === 'resolved') announce({ type: 'issue.resolved', issue: after, change });
       else if (after.status === 'closed') announce({ type: 'issue.closed', issue: after, change });
@@ -267,26 +296,51 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
     }
   };
 
-  const apply = (before: Issue, after: Issue, action: string, change: Change): string[] => {
+  type Applied = { before: Issue; after: Issue; fields: string[]; batch: number | undefined };
+  const apply = (before: Issue, after: Issue, action: string, change: Change, batch?: number): Applied => {
     const [was, is] = [fieldsOf(before), fieldsOf(after)];
     const place = (field: string) => { const at = ORDER.indexOf(field); return at === -1 ? ORDER.length : at; };
     const fields = [...new Set([...was.keys(), ...is.keys()])].filter((field) => !same(was.get(field) ?? null, is.get(field) ?? null)).sort((a, b) => place(a) - place(b));
-    if (fields.length === 0) return fields;
+    if (fields.length === 0) return { before, after, fields, batch };
     after.version = before.version + 1;
     after.updatedAt = now();
     save(after);
-    write(before.number, fields.map((field) => ({ action, field, before: was.get(field), after: is.get(field) })), change);
-    return fields;
+    return { before, after, fields, batch: write(before.number, fields.map((field) => ({ action, field, before: was.get(field), after: is.get(field) })), change, batch) };
   };
+  const announceAll = (changes: Applied[], change: Change) => { for (const { before, after, fields } of changes) if (fields.length > 0) announceChange(before, after, fields, change); };
+
+  /** The original learns what only the duplicate knew. Where both know something, its own stays. */
+  const handOver = (closed: Issue, change: Change, batch: number | undefined): Applied => {
+    const original = must(closed.duplicateOf!);
+    const news = closed.details.filter((d) => !findDetail(original, d.label));
+    for (const file of board.files(closed.number)) {
+      const { changes } = db.prepare('INSERT OR IGNORE INTO board_files (id, project, issue, name, mime, at, summary, summaryBy) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(file.id, project, original.number, file.name, file.mime, file.at, file.summary, file.summaryBy);
+      if (changes > 0) write(original.number, [{ action: 'file', after: { id: file.id, name: file.name } }], change);
+    }
+    return apply(original, { ...original, details: [...original.details, ...news], waiting: original.waiting.filter((w) => !(w.kind === 'detail' && news.some((d) => sameName(d.label, w.what)))) }, 'changed', change, batch);
+  };
+
+  /** Rules that hold for any issue, whatever was put back in it. */
+  const settle = (issue: Issue): Issue => {
+    if (!open(issue.status)) issue.waiting = [];
+    else {
+      issue.status = issue.assignee ? 'in_progress' : 'new';
+      issue.waiting = issue.waiting.filter((w) => !(w.kind === 'detail' && findDetail(issue, w.what)));
+    }
+    issue.approval = approvalOf(issue);
+    return issue;
+  };
+  const onceKeyOf = (input: NewIssue, change: Change) => (change.source?.startsWith('m') ? `${change.source}|${slugOf(input.labels?.[0] ?? input.title)}|${input.submitter.id ?? input.submitter.name}` : null);
+  const openedFrom = (key: string | null) => { const row = key && db.prepare('SELECT * FROM board_issues WHERE project = ? AND onceKey = ?').get(project, key) as Row | undefined; return row ? toIssue(row) : undefined; };
 
   const board: Board = {
     project,
 
     create(input: NewIssue, change) {
-      const onceKey = change.source?.startsWith('m') ? `${change.source}|${slugOf(input.labels?.[0] ?? input.title)}|${input.submitter.id ?? input.submitter.name}` : null;
+      const onceKey = input.separate ? null : onceKeyOf(input, change);
       const result = db.transaction(() => {
-        const existing = onceKey && db.prepare('SELECT * FROM board_issues WHERE project = ? AND onceKey = ?').get(project, onceKey) as Row | undefined;
-        if (existing) return { issue: toIssue(existing), created: false };
+        const existing = openedFrom(onceKey);
+        if (existing) return { issue: existing, created: false };
         const { number } = db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS number FROM board_issues WHERE project = ?').get(project) as { number: number };
         const at = now();
         const empty: Issue = {
@@ -301,13 +355,16 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
         const values = { ...params(issue), onceKey };
         const columns = Object.keys(values);
         db.prepare(`INSERT INTO board_issues (${columns.join(', ')}) VALUES (${columns.map((c) => `@${c}`).join(', ')})`).run(values);
-        write(number, [{ action: 'opened', after: issue.title }], change);
+        const [was, is] = [fieldsOf(empty), fieldsOf(issue)];
+        const parts = [...is].filter(([field, value]) => field !== 'title' && !same(value, was.get(field) ?? null)).map(([field, after]) => ({ action: 'opened', field, after }));
+        write(number, [{ action: 'opened', after: issue.title }, ...parts], change);
         return { issue, created: true };
       }).immediate();
       if (result.created) announce({ type: 'issue.created', issue: result.issue, change });
       return result.issue;
     },
 
+    already: (input, change) => openedFrom(onceKeyOf(input, change)),
     get: find,
 
     list(filter = {}) {
@@ -336,16 +393,16 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
     },
 
     update(number, patch, change, expectedVersion) {
-      const { before, after, fields } = db.transaction(() => {
+      const changes = db.transaction(() => {
         const before = must(number);
         if (expectedVersion !== undefined && expectedVersion !== before.version) {
           throw new Refused(`#${number} has changed since you read it. Read it again, then decide.`);
         }
-        const after = decide(before, patch, change);
-        return { before, after, fields: apply(before, after, 'changed', change) };
+        const done = apply(before, decide(before, patch, change), 'changed', change);
+        return done.fields.includes('duplicateOf') && done.after.duplicateOf !== null ? [done, handOver(done.after, change, done.batch)] : [done];
       }).immediate();
-      if (fields.length > 0) announceChange(before, after, fields, change);
-      return after;
+      announceAll(changes, change);
+      return changes[0]!.after;
     },
 
     addNote(number, text, change) {
@@ -366,11 +423,14 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
     notes: (number) => db.prepare('SELECT id, issue, by, text, at FROM board_notes WHERE project = ? AND issue = ? ORDER BY id').all(project, number) as Note[],
 
     addFile(number, file, change) {
-      db.transaction(() => {
-        must(number);
+      const added = db.transaction(() => {
+        const issue = must(number);
         const { changes } = db.prepare('INSERT OR IGNORE INTO board_files (id, project, issue, name, mime, at) VALUES (?, ?, ?, ?, ?, ?)').run(file.id, project, number, file.name, file.mime, now());
-        if (changes > 0) write(number, [{ action: 'file', after: { id: file.id, name: file.name } }], change);
+        if (changes === 0) return undefined;
+        write(number, [{ action: 'file', after: { id: file.id, name: file.name } }], change);
+        return issue;
       }).immediate();
+      if (added) announce({ type: 'file.added', issue: added, change });
     },
 
     describeFile(number, file, summary, change) {
@@ -380,11 +440,13 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
         const text = summary.trim().replace(/\s+/g, ' ');
         if (!text || text.length > 160) throw new Refused('Say in one short line what is in the file.');
         if (old.summary === text) return;
-        if (old.summaryBy !== null && writer(change) === null) throw new Refused(`${nameOf(old.summaryBy)} already described that file: "${old.summary}".`);
+        if (old.summaryBy !== null && !isTeam(change)) throw new Refused(`${nameOf(old.summaryBy)} already described that file: "${old.summary}".`);
         db.prepare('UPDATE board_files SET summary = ?, summaryBy = ? WHERE project = ? AND issue = ? AND id = ?').run(text, writer(change), project, number, file);
         write(number, [{ action: 'file', field: file, before: old.summary, after: text }], change);
       }).immediate();
     },
+    fileCounts: () => new Map((db.prepare('SELECT issue, COUNT(*) AS files FROM board_files WHERE project = ? GROUP BY issue').all(project) as { issue: number; files: number }[]).map((r) => [r.issue, r.files])),
+    duplicatesOf: (number) => (db.prepare('SELECT number FROM board_issues WHERE project = ? AND duplicateOf = ? ORDER BY number').all(project, number) as { number: number }[]).map((r) => r.number),
     labels: labelsInUse,
     detailLabels: detailLabelsInUse,
 
@@ -403,23 +465,27 @@ export function openBoard(db: Db, project: string, people: People, clock: Clock 
 
     undo(logId, change) {
       if (!isTeam(change)) throw new Refused('Only a team member can undo a change.');
-      const { before, after, fields } = db.transaction(() => {
+      const changes = db.transaction(() => {
         const entry = db.prepare('SELECT batch, issue FROM board_log WHERE project = ? AND id = ?').get(project, logId) as { batch: number; issue: number } | undefined;
         if (!entry) throw new Refused('There is no such log entry in this project.');
-        const entries = board.log(entry.issue).filter((e) => e.batch === entry.batch);
-        if (entries.some((e) => !['changed', 'undo'].includes(e.action))) throw new Refused("Only changes to an issue's fields can be undone.");
-        const before = must(entry.issue);
-        const after: Issue = { ...before };
-        for (const e of entries) {
-          const field = e.field!;
-          if (!same(fieldsOf(before).get(field) ?? null, e.after)) throw new Refused(`"${field}" has changed again since then, so this can't be undone. Change it directly instead.`);
-          putBack(after, field, e.before);
-        }
-        after.approval = approvalOf(after);
-        return { before, after, fields: apply(before, after, 'undo', change) };
+        const putBackIn = (issue: number, strict: boolean, batch?: number): Applied => {
+          const entries = board.log(issue).filter((e) => e.batch === entry.batch);
+          if (entries.some((e) => !['changed', 'undo'].includes(e.action))) throw new Refused("Only changes to an issue's fields can be undone.");
+          const before = must(issue);
+          const after: Issue = { ...before };
+          for (const e of entries) {
+            if (same(fieldsOf(before).get(e.field!) ?? null, e.after)) putBack(after, e.field!, e.before);
+            else if (strict) throw new Refused(`"${e.field}" has changed again since then, so this can't be undone. Change it directly instead.`);
+          }
+          return apply(before, settle(after), 'undo', change, batch);
+        };
+        const done = putBackIn(entry.issue, true);
+        // Closing a duplicate also gave its details to the original. What someone changed there since stays.
+        const others = db.prepare('SELECT DISTINCT issue FROM board_log WHERE project = ? AND batch = ? AND issue != ?').all(project, entry.batch, entry.issue) as { issue: number }[];
+        return [done, ...others.map(({ issue }) => putBackIn(issue, false, done.batch))];
       }).immediate();
-      if (fields.length > 0) announceChange(before, after, fields, change);
-      return after;
+      announceAll(changes, change);
+      return changes[0]!.after;
     },
 
     on(listener) {

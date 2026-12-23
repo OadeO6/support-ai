@@ -102,7 +102,7 @@ test('a detail that is given ends the wait for it, and how often it asked is cou
   await t.chat.say('g-support', ada, 'no camp ID');
   await t.settle();
   let seen = '';
-  t.script((c) => { seen = newest(c); return use('update_issue', { issue: 1, source: 'm3', because: '§5', details: [{ label: 'payment references', value: '88213' }], files: [{ file: 'f1', says: 'A receipt that can\'t be opened' }] }); }, done());
+  t.script((c) => { seen = newest(c); return use('update_issue', { issue: 1, source: 'm3', because: '§5', details: [{ label: 'payment_reference', value: '88213' }], files: [{ file: 'f1', says: 'A receipt that can\'t be opened' }] }); }, done());
   await t.chat.say('g-support', ada, '88213', { files: [{ name: 'receipt.pdf', mime: 'application/pdf', read: async () => new Uint8Array([1]) }] });
   await t.settle();
   assert.match(seen, /ask_details ×1, last m2/);
@@ -197,6 +197,95 @@ test('a change on the dashboard reaches the bot, but its own changes do not wake
   await t.settle();
   assert.match(seen, /On the dashboard, Admin changed its status and who has it/);
   assert.equal(t.main.state.callCount, calls + 1);
+  await t.app.close();
+});
+
+test('what someone takes back within the time for Undo is never news to the bot', async () => {
+  const t = await setup({ undoMs: 60 });
+  t.script(report(), done());
+  await t.chat.say('g-support', ada, 'I paid but no camp ID');
+  await t.settle();
+  const calls = t.main.state.callCount;
+  t.board.update(1, { status: 'resolved' }, t.admin);
+  t.board.undo(t.board.log(1).at(-1)!.id, t.admin);
+  await new Promise((r) => setTimeout(r, 120));
+  await t.settle();
+  assert.equal(t.main.state.callCount, calls);
+  let seen = '';
+  t.script((c) => { seen = newest(c); return done(); });
+  t.board.update(1, { urgent: true }, t.admin);
+  t.board.update(1, { assignee: t.p.lead }, t.admin);
+  t.board.update(1, { assignee: t.p.tunde }, t.admin);
+  await new Promise((r) => setTimeout(r, 120));
+  await t.settle();
+  assert.match(seen, /changed its status and who has it\. Now: #1[^\\]*with Tunde/, 'one message, about how it stands');
+  assert.equal(t.main.state.callCount, calls + 1);
+  await t.app.close();
+});
+
+test('nothing is called refused when it was saved: what could not be added is said beside it', async () => {
+  const t = await setup();
+  const seen: string[] = [];
+  t.script(use('create_issue', { source: 'm1', because: 'R6', title: 'No camp ID', description: 'Paid, no ID.', labels: ['Missing camp ID'], files: [{ file: 'f9', says: 'A receipt' }], memory: [{ kind: 'ref', text: 'no key' }] }),
+    (c) => { seen.push(lastResult(c)); return use('create_issue', { source: 'm1', because: 'R6', title: 'Her brother has none', description: 'The same for her brother.', labels: ['Missing camp ID'] }); },
+    (c) => { seen.push(lastResult(c)); return use('create_issue', { source: 'm1', because: 'R6', title: 'Her brother has none', description: 'The same for her brother.', labels: ['Missing camp ID'], separate: true }); },
+    (c) => { seen.push(lastResult(c)); return done(); });
+  await t.chat.say('g-support', ada, 'my brother and I have no camp ID');
+  await t.settle();
+  assert.match(seen[0]!, /The issue is saved\. Only this part was not: There is no file \\"f9\\"\. A \\"ref\\" item needs a key/);
+  assert.match(seen[1]!, /Nothing new was opened\. You already opened this from the same message:\\n#1/);
+  assert.match(seen[2]!, /#2 \| Her brother has none/);
+  assert.equal(t.board.list().length, 2);
+  await t.app.close();
+});
+
+test('what another chat wrote in a description meanwhile is not lost', async () => {
+  const t = await setup();
+  t.script(report(), done());
+  await t.chat.say('g-support', ada, 'I paid but no camp ID');
+  await t.settle();
+  let refused = '';
+  t.script(() => { t.board.update(1, { description: 'Paid on Friday, but no camp ID came.\n\nThe bank had blocked the card.' }, { actor: { kind: 'bot' }, source: 'm2' }); return use('update_issue', { issue: 1, source: 'm2', because: '§5', description: 'Paid on Thursday, but no camp ID came.' }); },
+    (c) => { refused = lastResult(c); return done(); });
+  await t.chat.say('g-support', ada, 'it was Thursday');
+  await t.settle();
+  assert.match(refused, /changed by someone else after you read it, so nothing was saved[\s\S]*The bank had blocked the card/);
+  assert.match(JSON.stringify(t.board.get(1)!.description), /Friday[\s\S]*blocked the card/);
+  await t.app.close();
+});
+
+test('only the person who was asked is counted as asked', async () => {
+  const t = await setup();
+  t.script(use('create_issue', { source: 'm1', because: 'R6', title: 'No camp ID', description: 'Paid, no ID.', needed: [{ label: 'Payment reference' }, { label: 'Hall number', who: t.p.tunde }], waits_for: [{ what: 'A new badge', who: 'the print desk' }] }),
+    use('send_message', { text: `@${t.p.tunde} which hall is it?`, chat: 'team-group', because: 'judgement', about: [1], purpose: 'ask_details' }),
+    use('send_message', { text: 'Is the badge ready?', chat: 'team-group', because: 'judgement', about: [1], purpose: 'inform', asks_for: ['A new badge'] }), done());
+  await t.chat.say('g-support', ada, 'no camp ID');
+  await t.settle();
+  assert.deepEqual(t.board.get(1)!.waiting.map((w) => [w.what, w.asked]), [['Payment reference', 0], ['Hall number', 1], ['A new badge', 1]]);
+  let refused = '';
+  t.script(use('send_message', { text: 'Any news?', chat: 'team-group', because: 'judgement', about: [1], purpose: 'remind_details' }), (c) => { refused = lastResult(c); return done(); });
+  await t.chat.say('g-team', tunde, 'what is missing?');
+  await t.settle();
+  assert.match(refused, /Say in \\"asks_for\\" which of them/);
+  await t.app.close();
+});
+
+test('a yes from someone outside the team stays their word, whoever they said yes to', async () => {
+  const t = await setup();
+  t.script(done());
+  await t.chat.say('g-support', lead, 'Is your name Ada Obi?');
+  await t.settle();
+  const asked = 'x1';
+  t.script(use('create_issue', { source: 'm1/c2', because: 'R6', title: 'Wrong name', description: 'The name is wrong.', submitter: 'c2', details: [{ label: 'Name', value: 'Ada Obi' }] }), done());
+  await t.chat.say('g-support', ada, 'hello');
+  await t.chat.emit({ type: 'reaction', chat: 'g-support', from: ada, to: asked, emoji: '👍', at: new Date().toISOString() });
+  await t.settle();
+  assert.equal(t.board.get(1)!.details[0]!.from, 'm1/c2');
+  let seen = '';
+  t.script((c) => { seen = newest(c); return done(); });
+  await t.chat.say('g-support', ada, 'any news on #1?');
+  await t.settle();
+  assert.match(seen, /detail Name: Ada Obi \[m1\/c2, claim\]/);
   await t.app.close();
 });
 

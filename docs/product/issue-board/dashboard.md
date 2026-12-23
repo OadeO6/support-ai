@@ -26,8 +26,7 @@ The other pages are in the [design brief](../dashboard-design.md).
 
 | Role | Can |
 |---|---|
-| **Team member** | See and change issues, and pick unassigned ones |
-| **Team lead** | Also assign and move anyone's issues |
+| **Team member** | See and change issues, and assign them to anyone on the team |
 | **Admin** | Also manage people, interfaces, instructions and what the bot has learned |
 
 - Submitters have no access.
